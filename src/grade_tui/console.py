@@ -1,0 +1,785 @@
+"""Console 模式成績管理系統"""
+from datetime import date
+from typing import Optional
+
+from .database.connection import get_db, close_db
+from .services.student import StudentService
+from .services.grade import GradeService
+from .services.class_service import ClassService
+
+
+class ConsoleGradeSystem:
+    """Console 成績管理系統"""
+
+    def __init__(self):
+        """初始化系統"""
+        self.db = get_db()
+        self.student_service = StudentService(self.db)
+        self.grade_service = GradeService(self.db)
+        self.class_service = ClassService(self.db)
+        self.current_class_id = 1  # 預設班級 ID
+        self.current_user_id = 1   # 預設使用者 ID
+
+    def run(self):
+        """執行主程式"""
+        print("\n" + "="*50)
+        print("成績管理系統 - Console 模式")
+        print("="*50)
+
+        # 顯示當前班級資訊
+        self._show_current_class()
+
+        while True:
+            choice = self._show_main_menu()
+
+            if choice == "0":
+                print("\n感謝使用，再見！")
+                break
+            elif choice == "1":
+                self._interaction_mode()
+            elif choice == "2":
+                self._assignment_mode()
+            elif choice == "3":
+                self._exam_mode("midterm")
+            elif choice == "4":
+                self._exam_mode("final")
+            elif choice == "5":
+                self._query_student_grade()
+            elif choice == "6":
+                self._set_weights()
+            elif choice == "7":
+                self._view_interactions_by_week()
+            elif choice == "8":
+                self._semester_settings()
+            else:
+                print("無效的選擇，請重新輸入")
+
+    def _show_current_class(self):
+        """顯示當前班級資訊"""
+        sql = "SELECT * FROM classes WHERE id = ?"
+        row = self.db.fetchone(sql, (self.current_class_id,))
+        if row:
+            print(f"\n目前班級: {row['name']} ({row['year']}學年 第{row['semester']}學期)")
+
+    def _show_main_menu(self) -> str:
+        """顯示主選單並取得使用者選擇"""
+        print("\n" + "="*50)
+        print("主選單")
+        print("="*50)
+        print("1. 課堂互動加分")
+        print("2. 作業成績登記")
+        print("3. 期中考成績")
+        print("4. 期末考成績")
+        print("5. 查詢學生成績")
+        print("6. 設定權重")
+        print("7. 查看加分記錄（按週）")
+        print("8. 學期設定")
+        print("0. 離開")
+        print("="*50)
+        return input("請選擇: ").strip()
+
+    def _select_student(self, keyword: str) -> Optional['Student']:
+        """
+        搜尋並選擇學生
+
+        Args:
+            keyword: 學號或姓名關鍵字
+
+        Returns:
+            選擇的學生，或 None（找不到/取消）
+        """
+        students = self.student_service.search_students(keyword)
+
+        if not students:
+            print(f"✗ 找不到學號: {keyword}")
+            return None
+
+        if len(students) == 1:
+            return students[0]
+
+        # 多個結果，顯示選擇列表
+        print(f"\n找到 {len(students)} 名學生:")
+        for i, s in enumerate(students, 1):
+            print(f"  {i}. {s.student_id} - {s.name} ({s.department})")
+
+        choice = input("請選擇編號 (0 取消): ").strip()
+
+        try:
+            idx = int(choice)
+            if idx == 0:
+                return None
+            if 1 <= idx <= len(students):
+                return students[idx - 1]
+        except ValueError:
+            pass
+
+        print("✗ 無效的選擇")
+        return None
+
+    def _select_week_for_interaction(self, current_week: Optional[int]) -> tuple[Optional[int], Optional[date]]:
+        """
+        選擇要操作的週次
+
+        Args:
+            current_week: 目前週次
+
+        Returns:
+            (週次, 對應日期) 或 (None, None) 表示取消
+        """
+        if not current_week:
+            # 沒有設定學期開始日期，仍然允許加分，但沒有週次資訊
+            print("\n提示: 尚未設定學期開始日期（請至「8. 學期設定」設定）")
+            return None, date.today()
+
+        print(f"\n目前: 第 {current_week} 週")
+        print("1. 本週加分（預設）")
+        print("2. 補登過去週次")
+        print("0. 返回主選單")
+
+        choice = input("\n請選擇: ").strip()
+
+        if choice == "0":
+            return None, None
+        elif choice == "2":
+            return self._select_past_week()
+        else:
+            # 預設選擇本週
+            return current_week, date.today()
+
+    def _select_past_week(self) -> tuple[Optional[int], Optional[date]]:
+        """
+        選擇過去週次進行補登
+
+        Returns:
+            (週次, 對應日期) 或 (None, None) 表示取消
+        """
+        # 取得每週摘要
+        week_summary = self.grade_service.get_week_summary(self.current_class_id)
+        current_week = self.grade_service.get_current_week(self.current_class_id)
+
+        print("\n=== 選擇補登週次 ===")
+
+        if week_summary:
+            for week, count in sorted(week_summary.items()):
+                current_marker = " ← 本週" if week == current_week else ""
+                print(f"第 {week:2d} 週: {count} 筆記錄{current_marker}")
+
+        # 取得總週數範圍
+        class_info = self.class_service.get_class(self.current_class_id)
+        total_weeks = class_info.total_weeks if class_info else 16
+        max_week = current_week if current_week else total_weeks
+
+        week_input = input(f"\n請輸入週次 (1-{max_week}, 0 取消): ").strip()
+
+        try:
+            week_number = int(week_input)
+            if week_number == 0:
+                return None, None
+            if week_number < 1 or week_number > max_week:
+                print(f"✗ 週次必須在 1 到 {max_week} 之間")
+                return None, None
+
+            # 計算該週的日期（使用該週的第一天）
+            target_date = self.grade_service.get_date_for_week(self.current_class_id, week_number)
+            if not target_date:
+                print(f"✗ 無法計算第 {week_number} 週的日期")
+                return None, None
+
+            return week_number, target_date
+        except ValueError:
+            print("✗ 無效的輸入")
+            return None, None
+
+    def _interaction_mode(self):
+        """課堂互動加分模式"""
+        print("\n" + "="*50)
+        print("課堂互動加分模式")
+        print("="*50)
+
+        # 選擇操作週次
+        current_week = self.grade_service.get_current_week(self.current_class_id)
+        selected_week, selected_date = self._select_week_for_interaction(current_week)
+
+        if selected_date is None:
+            return  # 使用者取消
+
+        if selected_week:
+            print(f"\n操作週次: 第 {selected_week} 週")
+        print("輸入學號進行加分（按 Enter 返回主選單）\n")
+
+        while True:
+            student_id = input("學號: ").strip()
+            if not student_id:
+                break
+
+            # 搜尋並選擇學生
+            student = self._select_student(student_id)
+            if not student:
+                print()
+                continue
+
+            # 輸入分數
+            score_input = input(f"分數 [{student.name}] (預設 +1): ").strip()
+            try:
+                score = float(score_input) if score_input else 1.0
+            except ValueError:
+                print("✗ 無效的分數\n")
+                continue
+
+            # 輸入備註
+            note = input("備註 (可略過): ").strip() or None
+
+            # 記錄加分
+            try:
+                interaction = self.grade_service.add_daily_interaction(
+                    class_id=self.current_class_id,
+                    student_id=student.id,
+                    score=score,
+                    recorded_by=self.current_user_id,
+                    interaction_date=selected_date,  # 使用選擇的日期
+                    note=note
+                )
+
+                # 顯示目前總分
+                total = self.grade_service.get_student_interaction_score(
+                    self.current_class_id,
+                    student.id
+                )
+
+                week_info = f"第 {interaction.week_number} 週，" if interaction.week_number else ""
+                print(f"✓ {student.name} 加 {score:+.1f} 分 ({week_info}總計: {total:.1f})\n")
+            except Exception as e:
+                print(f"✗ 記錄失敗: {e}\n")
+
+    def _assignment_mode(self):
+        """作業成績登記模式"""
+        print("\n" + "="*50)
+        print("作業成績登記")
+        print("="*50)
+
+        # 列出現有作業
+        sql = """
+            SELECT id, name, max_score, due_date
+            FROM assignments
+            WHERE class_id = ?
+            ORDER BY created_at DESC
+        """
+        assignments = self.db.fetchall(sql, (self.current_class_id,))
+
+        if not assignments:
+            print("\n尚未建立作業")
+            create = input("是否建立新作業？(y/n): ").strip().lower()
+            if create != "y":
+                return
+            self._create_assignment()
+            return
+
+        print("\n現有作業:")
+        for i, asn in enumerate(assignments, 1):
+            due = f" (截止: {asn['due_date']})" if asn['due_date'] else ""
+            print(f"{i}. {asn['name']} (滿分: {asn['max_score']}{due})")
+
+        print("0. 建立新作業")
+
+        choice = input("\n請選擇作業編號: ").strip()
+
+        if choice == "0":
+            self._create_assignment()
+            return
+
+        try:
+            idx = int(choice) - 1
+            if idx < 0 or idx >= len(assignments):
+                print("無效的選擇")
+                return
+
+            assignment = assignments[idx]
+            self._record_assignment_scores(assignment)
+        except ValueError:
+            print("無效的輸入")
+
+    def _create_assignment(self):
+        """建立新作業"""
+        print("\n建立新作業")
+        name = input("作業名稱: ").strip()
+        if not name:
+            print("名稱不可為空")
+            return
+
+        max_score_input = input("滿分 (預設 100): ").strip()
+        max_score = float(max_score_input) if max_score_input else 100.0
+
+        weight_input = input("權重 (預設 1.0): ").strip()
+        weight = float(weight_input) if weight_input else 1.0
+
+        due_date_input = input("截止日期 (YYYY-MM-DD, 可略過): ").strip()
+        due_date = None
+        if due_date_input:
+            try:
+                due_date = date.fromisoformat(due_date_input)
+            except ValueError:
+                print("無效的日期格式")
+                return
+
+        description = input("說明 (可略過): ").strip() or None
+
+        try:
+            assignment = self.grade_service.create_assignment(
+                class_id=self.current_class_id,
+                name=name,
+                max_score=max_score,
+                weight=weight,
+                due_date=due_date,
+                description=description
+            )
+            print(f"✓ 作業「{assignment.name}」建立成功")
+        except Exception as e:
+            print(f"✗ 建立失敗: {e}")
+
+    def _record_assignment_scores(self, assignment):
+        """記錄作業分數"""
+        print(f"\n記錄作業: {assignment['name']} (滿分: {assignment['max_score']})")
+        print("輸入學號和分數（按 Enter 返回）\n")
+
+        while True:
+            student_id = input("學號: ").strip()
+            if not student_id:
+                break
+
+            # 搜尋並選擇學生
+            student = self._select_student(student_id)
+            if not student:
+                print()
+                continue
+
+            # 輸入分數
+            score_input = input(f"分數 [{student.name}]: ").strip()
+            if not score_input:
+                print("✗ 分數不可為空\n")
+                continue
+
+            try:
+                score = float(score_input)
+                if score < 0 or score > assignment['max_score']:
+                    print(f"✗ 分數必須在 0 到 {assignment['max_score']} 之間\n")
+                    continue
+            except ValueError:
+                print("✗ 無效的分數\n")
+                continue
+
+            # 輸入備註
+            note = input("備註 (可略過): ").strip() or None
+
+            # 記錄分數
+            try:
+                self.grade_service.record_assignment_score(
+                    assignment_id=assignment['id'],
+                    student_id=student.id,
+                    score=score,
+                    recorded_by=self.current_user_id,
+                    note=note
+                )
+                print(f"✓ {student.name} 的作業成績已記錄: {score}/{assignment['max_score']}\n")
+            except Exception as e:
+                print(f"✗ 記錄失敗: {e}\n")
+
+    def _exam_mode(self, exam_type: str):
+        """考試成績模式"""
+        exam_name = "期中考" if exam_type == "midterm" else "期末考"
+        print("\n" + "="*50)
+        print(f"{exam_name}成績登記")
+        print("="*50)
+
+        # 查詢是否已有此類型的考試
+        sql = """
+            SELECT id, name, max_score, exam_date
+            FROM exams
+            WHERE class_id = ? AND exam_type = ?
+            ORDER BY created_at DESC
+            LIMIT 1
+        """
+        exam = self.db.fetchone(sql, (self.current_class_id, exam_type))
+
+        if not exam:
+            print(f"\n尚未建立{exam_name}")
+            create = input(f"是否建立{exam_name}？(y/n): ").strip().lower()
+            if create != "y":
+                return
+            self._create_exam(exam_type)
+            return
+
+        print(f"\n考試: {exam['name']} (滿分: {exam['max_score']})")
+        if exam['exam_date']:
+            print(f"日期: {exam['exam_date']}")
+
+        print("\n輸入學號和分數（按 Enter 返回）\n")
+
+        while True:
+            student_id = input("學號: ").strip()
+            if not student_id:
+                break
+
+            # 搜尋並選擇學生
+            student = self._select_student(student_id)
+            if not student:
+                print()
+                continue
+
+            # 輸入分數
+            score_input = input(f"分數 [{student.name}]: ").strip()
+            if not score_input:
+                print("✗ 分數不可為空\n")
+                continue
+
+            try:
+                score = float(score_input)
+                if score < 0 or score > exam['max_score']:
+                    print(f"✗ 分數必須在 0 到 {exam['max_score']} 之間\n")
+                    continue
+            except ValueError:
+                print("✗ 無效的分數\n")
+                continue
+
+            # 輸入備註
+            note = input("備註 (可略過): ").strip() or None
+
+            # 記錄分數
+            try:
+                self.grade_service.record_exam_score(
+                    exam_id=exam['id'],
+                    student_id=student.id,
+                    score=score,
+                    recorded_by=self.current_user_id,
+                    note=note
+                )
+                print(f"✓ {student.name} 的考試成績已記錄: {score}/{exam['max_score']}\n")
+            except Exception as e:
+                print(f"✗ 記錄失敗: {e}\n")
+
+    def _create_exam(self, exam_type: str):
+        """建立考試"""
+        exam_name = "期中考" if exam_type == "midterm" else "期末考"
+        print(f"\n建立{exam_name}")
+
+        name = input(f"考試名稱 (預設 {exam_name}): ").strip() or exam_name
+
+        max_score_input = input("滿分 (預設 100): ").strip()
+        max_score = float(max_score_input) if max_score_input else 100.0
+
+        exam_date_input = input("考試日期 (YYYY-MM-DD, 可略過): ").strip()
+        exam_date = None
+        if exam_date_input:
+            try:
+                exam_date = date.fromisoformat(exam_date_input)
+            except ValueError:
+                print("無效的日期格式")
+                return
+
+        description = input("說明 (可略過): ").strip() or None
+
+        try:
+            exam = self.grade_service.create_exam(
+                class_id=self.current_class_id,
+                name=name,
+                exam_type=exam_type,
+                max_score=max_score,
+                exam_date=exam_date,
+                description=description
+            )
+            print(f"✓ {exam.name} 建立成功")
+        except Exception as e:
+            print(f"✗ 建立失敗: {e}")
+
+    def _query_student_grade(self):
+        """查詢學生成績"""
+        print("\n" + "="*50)
+        print("查詢學生成績")
+        print("="*50)
+
+        student_id = input("\n學號: ").strip()
+        if not student_id:
+            return
+
+        # 搜尋並選擇學生
+        student = self._select_student(student_id)
+        if not student:
+            return
+
+        print(f"\n學生: {student.name} ({student.student_id})")
+        print(f"系所: {student.department}")
+        print("\n" + "-"*50)
+
+        # 課堂互動
+        interaction_score = self.grade_service.get_student_interaction_score(
+            self.current_class_id,
+            student.id
+        )
+        print(f"課堂互動: {interaction_score:.1f}")
+
+        # 作業平均
+        assignment_avg = self.grade_service.get_student_assignment_average(
+            self.current_class_id,
+            student.id
+        )
+        if assignment_avg is not None:
+            print(f"作業平均: {assignment_avg:.2f}")
+        else:
+            print("作業平均: 尚無資料")
+
+        # 期中考
+        midterm_sql = """
+            SELECT e.name, es.score, e.max_score
+            FROM exam_scores es
+            INNER JOIN exams e ON es.exam_id = e.id
+            WHERE e.class_id = ? AND e.exam_type = 'midterm' AND es.student_id = ?
+        """
+        midterm = self.db.fetchone(midterm_sql, (self.current_class_id, student.id))
+        if midterm:
+            print(f"期中考: {midterm['score']}/{midterm['max_score']}")
+        else:
+            print("期中考: 尚無資料")
+
+        # 期末考
+        final_sql = """
+            SELECT e.name, es.score, e.max_score
+            FROM exam_scores es
+            INNER JOIN exams e ON es.exam_id = e.id
+            WHERE e.class_id = ? AND e.exam_type = 'final' AND es.student_id = ?
+        """
+        final = self.db.fetchone(final_sql, (self.current_class_id, student.id))
+        if final:
+            print(f"期末考: {final['score']}/{final['max_score']}")
+        else:
+            print("期末考: 尚無資料")
+
+        print("-"*50)
+
+    def _set_weights(self):
+        """設定權重"""
+        print("\n" + "="*50)
+        print("設定成績權重")
+        print("="*50)
+
+        # 取得目前權重
+        weights = self.grade_service.get_class_weights(self.current_class_id)
+
+        categories = {
+            'interaction': '課堂互動',
+            'assignment': '作業',
+            'midterm': '期中考',
+            'final': '期末考'
+        }
+
+        print("\n目前權重:")
+        total = 0.0
+        for cat, name in categories.items():
+            weight = weights.get(cat, 0.0)
+            print(f"{name}: {weight}%")
+            total += weight
+        print(f"總計: {total}%")
+
+        print("\n輸入新權重（按 Enter 跳過該項）")
+
+        new_weights = {}
+        for cat, name in categories.items():
+            current = weights.get(cat, 0.0)
+            weight_input = input(f"{name} (目前 {current}%): ").strip()
+            if weight_input:
+                try:
+                    new_weights[cat] = float(weight_input)
+                except ValueError:
+                    print(f"✗ 無效的權重值: {weight_input}")
+                    return
+
+        if not new_weights:
+            print("未修改任何權重")
+            return
+
+        # 檢查總和
+        test_weights = weights.copy()
+        test_weights.update(new_weights)
+        total = sum(test_weights.values())
+
+        if abs(total - 100.0) > 0.01:
+            print(f"\n⚠ 警告: 權重總和為 {total}%，不等於 100%")
+            confirm = input("是否繼續？(y/n): ").strip().lower()
+            if confirm != "y":
+                return
+
+        # 儲存權重
+        try:
+            for cat, weight in new_weights.items():
+                self.grade_service.set_grade_weight(
+                    class_id=self.current_class_id,
+                    category=cat,
+                    weight=weight
+                )
+            print("\n✓ 權重設定完成")
+        except Exception as e:
+            print(f"\n✗ 設定失敗: {e}")
+
+    def _view_interactions_by_week(self):
+        """查看加分記錄（按週）"""
+        print("\n" + "="*50)
+        print("查看加分記錄")
+        print("="*50)
+
+        # 取得每週摘要
+        week_summary = self.grade_service.get_week_summary(self.current_class_id)
+
+        if not week_summary:
+            print("\n尚無加分記錄")
+            return
+
+        # 取得目前週次
+        current_week = self.grade_service.get_current_week(self.current_class_id)
+
+        print()
+        for week, count in sorted(week_summary.items()):
+            current_marker = " ← 本週" if week == current_week else ""
+            print(f"第 {week:2d} 週: {count} 筆{current_marker}")
+
+        # 選擇週次
+        choice = input("\n請選擇週次 (0 返回): ").strip()
+
+        if choice == "0":
+            return
+
+        try:
+            week_number = int(choice)
+            if week_number not in week_summary:
+                print(f"第 {week_number} 週沒有記錄")
+                return
+
+            self._show_week_interactions(week_number)
+        except ValueError:
+            print("無效的輸入")
+
+    def _show_week_interactions(self, week_number: int):
+        """顯示指定週次的加分記錄"""
+        print(f"\n{'='*70}")
+        print(f"第 {week_number} 週 加分記錄")
+        print("="*70)
+
+        interactions = self.grade_service.get_interactions_by_week(
+            self.current_class_id,
+            week_number
+        )
+
+        if not interactions:
+            print("無記錄")
+            return
+
+        # 列印表頭
+        print(f"{'學號':<12} {'姓名':<10} {'分數':<8} {'備註':<20} {'日期':<12}")
+        print("-" * 70)
+
+        total_score = 0.0
+        for student, interaction in interactions:
+            note = interaction.note or ""
+            date_str = interaction.date.isoformat()
+            print(f"{student.student_id:<12} {student.name:<10} {interaction.score:+6.1f}   {note:<20} {date_str:<12}")
+            total_score += interaction.score
+
+        print("-" * 70)
+        print(f"總計: {len(interactions)} 筆，共 {total_score:+.1f} 分")
+
+        input("\n按 Enter 繼續...")
+
+    def _semester_settings(self):
+        """學期設定"""
+        print("\n" + "="*50)
+        print("學期設定")
+        print("="*50)
+
+        # 顯示目前設定
+        class_info = self.class_service.get_class(self.current_class_id)
+
+        if not class_info:
+            print("無法取得班級資訊")
+            return
+
+        print("\n目前設定:")
+        if class_info.semester_start_date:
+            print(f"  學期開始日期: {class_info.semester_start_date}")
+            current_week = self.grade_service.get_current_week(self.current_class_id)
+            if current_week:
+                print(f"  目前週次: 第 {current_week} 週")
+            else:
+                print(f"  目前週次: 學期已結束或尚未開始")
+        else:
+            print("  學期開始日期: 尚未設定")
+
+        print(f"  總週數: {class_info.total_weeks} 週")
+
+        print("\n1. 設定學期開始日期")
+        print("2. 設定總週數 (16/18)")
+        print("0. 返回")
+
+        choice = input("\n請選擇: ").strip()
+
+        if choice == "0":
+            return
+        elif choice == "1":
+            self._set_semester_start_date()
+        elif choice == "2":
+            self._set_total_weeks()
+        else:
+            print("無效的選擇")
+
+    def _set_semester_start_date(self):
+        """設定學期開始日期"""
+        date_input = input("\n學期開始日期 (YYYY-MM-DD): ").strip()
+
+        if not date_input:
+            print("取消設定")
+            return
+
+        try:
+            start_date = date.fromisoformat(date_input)
+            self.class_service.update_semester_config(
+                class_id=self.current_class_id,
+                semester_start_date=start_date
+            )
+            print(f"✓ 學期開始日期已設定為: {start_date}")
+        except ValueError:
+            print("✗ 無效的日期格式")
+        except Exception as e:
+            print(f"✗ 設定失敗: {e}")
+
+    def _set_total_weeks(self):
+        """設定總週數"""
+        weeks_input = input("\n總週數 (16/18): ").strip()
+
+        if not weeks_input:
+            print("取消設定")
+            return
+
+        try:
+            total_weeks = int(weeks_input)
+            self.class_service.update_semester_config(
+                class_id=self.current_class_id,
+                total_weeks=total_weeks
+            )
+            print(f"✓ 總週數已設定為: {total_weeks} 週")
+        except ValueError as e:
+            print(f"✗ 設定失敗: {e}")
+        except Exception as e:
+            print(f"✗ 設定失敗: {e}")
+
+
+def main():
+    """主程式進入點"""
+    try:
+        system = ConsoleGradeSystem()
+        system.run()
+    except KeyboardInterrupt:
+        print("\n\n程式已中斷")
+    except Exception as e:
+        print(f"\n✗ 發生錯誤: {e}")
+    finally:
+        close_db()
+
+
+if __name__ == "__main__":
+    main()

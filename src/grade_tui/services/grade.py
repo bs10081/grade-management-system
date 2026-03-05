@@ -1,0 +1,596 @@
+"""
+成績相關服務
+"""
+from datetime import date, datetime, timedelta
+from typing import Optional
+
+from ..database.connection import DatabaseConnection, get_db
+from ..database.models import (
+    DailyInteraction,
+    Assignment,
+    AssignmentScore,
+    Exam,
+    ExamScore,
+    GradeWeight,
+    StudentGradeSummary,
+    Student,
+    Class
+)
+
+
+class GradeService:
+    """成績服務"""
+
+    def __init__(self, db: Optional[DatabaseConnection] = None):
+        """
+        初始化成績服務
+
+        Args:
+            db: 資料庫連線（可選，預設使用全域連線）
+        """
+        self.db = db or get_db()
+
+    # ========== 課堂互動 ==========
+
+    def get_current_week(
+        self,
+        class_id: int,
+        target_date: Optional[date] = None
+    ) -> Optional[int]:
+        """
+        計算目前是第幾週
+
+        Args:
+            class_id: 班級 ID
+            target_date: 目標日期（預設今天）
+
+        Returns:
+            週次（1-based）或 None（如果學期尚未開始或已結束）
+        """
+        if target_date is None:
+            target_date = date.today()
+
+        # 取得班級的學期設定
+        sql = """
+            SELECT semester_start_date, total_weeks
+            FROM classes
+            WHERE id = ?
+        """
+        row = self.db.fetchone(sql, (class_id,))
+
+        if not row or not row["semester_start_date"]:
+            return None
+
+        start_date = date.fromisoformat(row["semester_start_date"])
+        total_weeks = row["total_weeks"] or 16
+
+        # 計算週次
+        days_diff = (target_date - start_date).days
+
+        # 學期尚未開始
+        if days_diff < 0:
+            return None
+
+        week_number = (days_diff // 7) + 1
+
+        # 學期已結束
+        if week_number > total_weeks:
+            return None
+
+        return week_number
+
+    def get_date_for_week(self, class_id: int, week_number: int) -> Optional[date]:
+        """
+        根據週次計算對應的日期（該週的第一天）
+
+        Args:
+            class_id: 班級 ID
+            week_number: 週次（1-based）
+
+        Returns:
+            該週第一天的日期，或 None
+        """
+        sql = """
+            SELECT semester_start_date, total_weeks
+            FROM classes
+            WHERE id = ?
+        """
+        row = self.db.fetchone(sql, (class_id,))
+
+        if not row or not row["semester_start_date"]:
+            return None
+
+        start_date = date.fromisoformat(row["semester_start_date"])
+        total_weeks = row["total_weeks"] or 16
+
+        if week_number < 1 or week_number > total_weeks:
+            return None
+
+        return start_date + timedelta(days=(week_number - 1) * 7)
+
+    def add_daily_interaction(
+        self,
+        class_id: int,
+        student_id: int,
+        score: float,
+        recorded_by: int,
+        interaction_date: Optional[date] = None,
+        note: Optional[str] = None
+    ) -> DailyInteraction:
+        """
+        新增課堂互動記錄
+
+        Args:
+            class_id: 班級 ID
+            student_id: 學生 ID
+            score: 分數
+            recorded_by: 記錄者 ID
+            interaction_date: 日期（預設今天）
+            note: 備註
+
+        Returns:
+            課堂互動記錄物件
+        """
+        if interaction_date is None:
+            interaction_date = date.today()
+
+        # 自動計算週次
+        week_number = self.get_current_week(class_id, interaction_date)
+
+        sql = """
+            INSERT INTO daily_interactions
+            (class_id, student_id, date, score, note, week_number, recorded_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """
+        cursor = self.db.execute(
+            sql,
+            (class_id, student_id, interaction_date.isoformat(), score, note, week_number, recorded_by)
+        )
+
+        # 取得新建立的記錄
+        row = self.db.fetchone(
+            "SELECT * FROM daily_interactions WHERE id = ?",
+            (cursor.lastrowid,)
+        )
+
+        return self._row_to_daily_interaction(row)
+
+    def get_student_interaction_score(
+        self,
+        class_id: int,
+        student_id: int
+    ) -> float:
+        """
+        取得學生的課堂互動總分
+
+        Args:
+            class_id: 班級 ID
+            student_id: 學生 ID
+
+        Returns:
+            總分
+        """
+        sql = """
+            SELECT COALESCE(SUM(score), 0) as total
+            FROM daily_interactions
+            WHERE class_id = ? AND student_id = ?
+        """
+        row = self.db.fetchone(sql, (class_id, student_id))
+        return float(row["total"]) if row else 0.0
+
+    def get_interactions_by_week(
+        self,
+        class_id: int,
+        week_number: int
+    ) -> list[tuple[Student, DailyInteraction]]:
+        """
+        取得指定週次的所有加分記錄
+
+        Args:
+            class_id: 班級 ID
+            week_number: 週次
+
+        Returns:
+            學生和互動記錄的 tuple 列表
+        """
+        sql = """
+            SELECT
+                s.id as student_id,
+                s.student_id as student_number,
+                s.name as student_name,
+                s.department,
+                s.email,
+                s.created_at as student_created_at,
+                s.updated_at as student_updated_at,
+                di.id as interaction_id,
+                di.class_id,
+                di.student_id as interaction_student_id,
+                di.date,
+                di.score,
+                di.note,
+                di.week_number,
+                di.recorded_by,
+                di.created_at as interaction_created_at
+            FROM daily_interactions di
+            INNER JOIN students s ON di.student_id = s.id
+            WHERE di.class_id = ? AND di.week_number = ?
+            ORDER BY di.created_at DESC
+        """
+        rows = self.db.fetchall(sql, (class_id, week_number))
+
+        results = []
+        for row in rows:
+            student = Student(
+                id=row["student_id"],
+                student_id=row["student_number"],
+                name=row["student_name"],
+                department=row["department"],
+                email=row["email"],
+                created_at=datetime.fromisoformat(row["student_created_at"]),
+                updated_at=datetime.fromisoformat(row["student_updated_at"])
+            )
+            interaction = DailyInteraction(
+                id=row["interaction_id"],
+                class_id=row["class_id"],
+                student_id=row["interaction_student_id"],
+                date=date.fromisoformat(row["date"]),
+                score=float(row["score"]),
+                note=row["note"],
+                week_number=row["week_number"],
+                recorded_by=row["recorded_by"],
+                created_at=datetime.fromisoformat(row["interaction_created_at"])
+            )
+            results.append((student, interaction))
+
+        return results
+
+    def get_week_summary(self, class_id: int) -> dict[int, int]:
+        """
+        取得每週加分記錄數量摘要
+
+        Args:
+            class_id: 班級 ID
+
+        Returns:
+            週次 -> 記錄數量的字典
+        """
+        sql = """
+            SELECT week_number, COUNT(*) as count
+            FROM daily_interactions
+            WHERE class_id = ? AND week_number IS NOT NULL
+            GROUP BY week_number
+            ORDER BY week_number
+        """
+        rows = self.db.fetchall(sql, (class_id,))
+        return {row["week_number"]: row["count"] for row in rows}
+
+    # ========== 作業 ==========
+
+    def create_assignment(
+        self,
+        class_id: int,
+        name: str,
+        max_score: float = 100.0,
+        weight: float = 1.0,
+        due_date: Optional[date] = None,
+        description: Optional[str] = None
+    ) -> Assignment:
+        """
+        建立作業
+
+        Args:
+            class_id: 班級 ID
+            name: 作業名稱
+            max_score: 滿分
+            weight: 權重
+            due_date: 截止日期
+            description: 說明
+
+        Returns:
+            作業物件
+        """
+        sql = """
+            INSERT INTO assignments
+            (class_id, name, max_score, weight, due_date, description)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """
+        due_date_str = due_date.isoformat() if due_date else None
+        cursor = self.db.execute(
+            sql,
+            (class_id, name, max_score, weight, due_date_str, description)
+        )
+
+        row = self.db.fetchone(
+            "SELECT * FROM assignments WHERE id = ?",
+            (cursor.lastrowid,)
+        )
+
+        return self._row_to_assignment(row)
+
+    def record_assignment_score(
+        self,
+        assignment_id: int,
+        student_id: int,
+        score: float,
+        recorded_by: int,
+        note: Optional[str] = None
+    ) -> AssignmentScore:
+        """
+        記錄作業分數
+
+        Args:
+            assignment_id: 作業 ID
+            student_id: 學生 ID
+            score: 分數
+            recorded_by: 記錄者 ID
+            note: 備註
+
+        Returns:
+            作業成績物件
+        """
+        sql = """
+            INSERT INTO assignment_scores
+            (assignment_id, student_id, score, note, recorded_by)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(assignment_id, student_id) DO UPDATE SET
+                score = excluded.score,
+                note = excluded.note,
+                recorded_by = excluded.recorded_by,
+                updated_at = CURRENT_TIMESTAMP
+        """
+        self.db.execute(sql, (assignment_id, student_id, score, note, recorded_by))
+
+        # 取得記錄
+        row = self.db.fetchone(
+            """
+            SELECT * FROM assignment_scores
+            WHERE assignment_id = ? AND student_id = ?
+            """,
+            (assignment_id, student_id)
+        )
+
+        return self._row_to_assignment_score(row)
+
+    def get_student_assignment_average(
+        self,
+        class_id: int,
+        student_id: int
+    ) -> Optional[float]:
+        """
+        取得學生的作業平均分數（加權）
+
+        Args:
+            class_id: 班級 ID
+            student_id: 學生 ID
+
+        Returns:
+            平均分數或 None
+        """
+        sql = """
+            SELECT
+                SUM(asc.score * a.weight) / SUM(a.weight) as average
+            FROM assignment_scores asc
+            INNER JOIN assignments a ON asc.assignment_id = a.id
+            WHERE a.class_id = ? AND asc.student_id = ?
+        """
+        row = self.db.fetchone(sql, (class_id, student_id))
+        return float(row["average"]) if row and row["average"] is not None else None
+
+    # ========== 考試 ==========
+
+    def create_exam(
+        self,
+        class_id: int,
+        name: str,
+        exam_type: str,
+        max_score: float = 100.0,
+        exam_date: Optional[date] = None,
+        description: Optional[str] = None
+    ) -> Exam:
+        """
+        建立考試
+
+        Args:
+            class_id: 班級 ID
+            name: 考試名稱
+            exam_type: 考試類型（'midterm' or 'final'）
+            max_score: 滿分
+            exam_date: 考試日期
+            description: 說明
+
+        Returns:
+            考試物件
+        """
+        sql = """
+            INSERT INTO exams
+            (class_id, name, exam_type, max_score, exam_date, description)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """
+        exam_date_str = exam_date.isoformat() if exam_date else None
+        cursor = self.db.execute(
+            sql,
+            (class_id, name, exam_type, max_score, exam_date_str, description)
+        )
+
+        row = self.db.fetchone(
+            "SELECT * FROM exams WHERE id = ?",
+            (cursor.lastrowid,)
+        )
+
+        return self._row_to_exam(row)
+
+    def record_exam_score(
+        self,
+        exam_id: int,
+        student_id: int,
+        score: float,
+        recorded_by: int,
+        note: Optional[str] = None
+    ) -> ExamScore:
+        """
+        記錄考試分數
+
+        Args:
+            exam_id: 考試 ID
+            student_id: 學生 ID
+            score: 分數
+            recorded_by: 記錄者 ID
+            note: 備註
+
+        Returns:
+            考試成績物件
+        """
+        sql = """
+            INSERT INTO exam_scores
+            (exam_id, student_id, score, note, recorded_by)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(exam_id, student_id) DO UPDATE SET
+                score = excluded.score,
+                note = excluded.note,
+                recorded_by = excluded.recorded_by,
+                updated_at = CURRENT_TIMESTAMP
+        """
+        self.db.execute(sql, (exam_id, student_id, score, note, recorded_by))
+
+        # 取得記錄
+        row = self.db.fetchone(
+            """
+            SELECT * FROM exam_scores
+            WHERE exam_id = ? AND student_id = ?
+            """,
+            (exam_id, student_id)
+        )
+
+        return self._row_to_exam_score(row)
+
+    # ========== 權重設定 ==========
+
+    def set_grade_weight(
+        self,
+        class_id: int,
+        category: str,
+        weight: float
+    ) -> GradeWeight:
+        """
+        設定成績權重
+
+        Args:
+            class_id: 班級 ID
+            category: 類別（'interaction', 'assignment', 'midterm', 'final'）
+            weight: 權重（0-100）
+
+        Returns:
+            權重設定物件
+        """
+        sql = """
+            INSERT INTO grade_weights (class_id, category, weight)
+            VALUES (?, ?, ?)
+            ON CONFLICT(class_id, category) DO UPDATE SET
+                weight = excluded.weight,
+                updated_at = CURRENT_TIMESTAMP
+        """
+        self.db.execute(sql, (class_id, category, weight))
+
+        row = self.db.fetchone(
+            """
+            SELECT * FROM grade_weights
+            WHERE class_id = ? AND category = ?
+            """,
+            (class_id, category)
+        )
+
+        return self._row_to_grade_weight(row)
+
+    def get_class_weights(self, class_id: int) -> dict[str, float]:
+        """
+        取得班級的權重設定
+
+        Args:
+            class_id: 班級 ID
+
+        Returns:
+            權重字典
+        """
+        sql = "SELECT category, weight FROM grade_weights WHERE class_id = ?"
+        rows = self.db.fetchall(sql, (class_id,))
+
+        return {row["category"]: float(row["weight"]) for row in rows}
+
+    # ========== 輔助方法 ==========
+
+    def _row_to_daily_interaction(self, row) -> DailyInteraction:
+        """將資料列轉換為 DailyInteraction 物件"""
+        return DailyInteraction(
+            id=row["id"],
+            class_id=row["class_id"],
+            student_id=row["student_id"],
+            date=date.fromisoformat(row["date"]),
+            score=float(row["score"]),
+            note=row["note"],
+            week_number=row["week_number"],
+            recorded_by=row["recorded_by"],
+            created_at=datetime.fromisoformat(row["created_at"])
+        )
+
+    def _row_to_assignment(self, row) -> Assignment:
+        """將資料列轉換為 Assignment 物件"""
+        return Assignment(
+            id=row["id"],
+            class_id=row["class_id"],
+            name=row["name"],
+            max_score=float(row["max_score"]),
+            weight=float(row["weight"]),
+            due_date=date.fromisoformat(row["due_date"]) if row["due_date"] else None,
+            description=row["description"],
+            created_at=datetime.fromisoformat(row["created_at"])
+        )
+
+    def _row_to_assignment_score(self, row) -> AssignmentScore:
+        """將資料列轉換為 AssignmentScore 物件"""
+        return AssignmentScore(
+            id=row["id"],
+            assignment_id=row["assignment_id"],
+            student_id=row["student_id"],
+            score=float(row["score"]),
+            note=row["note"],
+            recorded_by=row["recorded_by"],
+            created_at=datetime.fromisoformat(row["created_at"]),
+            updated_at=datetime.fromisoformat(row["updated_at"])
+        )
+
+    def _row_to_exam(self, row) -> Exam:
+        """將資料列轉換為 Exam 物件"""
+        return Exam(
+            id=row["id"],
+            class_id=row["class_id"],
+            name=row["name"],
+            exam_type=row["exam_type"],
+            max_score=float(row["max_score"]),
+            exam_date=date.fromisoformat(row["exam_date"]) if row["exam_date"] else None,
+            description=row["description"],
+            created_at=datetime.fromisoformat(row["created_at"])
+        )
+
+    def _row_to_exam_score(self, row) -> ExamScore:
+        """將資料列轉換為 ExamScore 物件"""
+        return ExamScore(
+            id=row["id"],
+            exam_id=row["exam_id"],
+            student_id=row["student_id"],
+            score=float(row["score"]),
+            note=row["note"],
+            recorded_by=row["recorded_by"],
+            created_at=datetime.fromisoformat(row["created_at"]),
+            updated_at=datetime.fromisoformat(row["updated_at"])
+        )
+
+    def _row_to_grade_weight(self, row) -> GradeWeight:
+        """將資料列轉換為 GradeWeight 物件"""
+        return GradeWeight(
+            id=row["id"],
+            class_id=row["class_id"],
+            category=row["category"],
+            weight=float(row["weight"]),
+            created_at=datetime.fromisoformat(row["created_at"]),
+            updated_at=datetime.fromisoformat(row["updated_at"])
+        )

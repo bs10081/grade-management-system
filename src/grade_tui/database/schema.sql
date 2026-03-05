@@ -1,0 +1,178 @@
+-- Grade Management System Database Schema
+-- 成績管理系統資料庫結構
+
+-- 使用者表（教師/助教）
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('teacher', 'assistant')),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 班級/課程表
+CREATE TABLE IF NOT EXISTS classes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    year INTEGER NOT NULL,
+    semester INTEGER NOT NULL CHECK(semester IN (1, 2)),
+    description TEXT,
+    semester_start_date DATE,
+    total_weeks INTEGER DEFAULT 16 CHECK(total_weeks IN (16, 18)),
+    created_by INTEGER NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (created_by) REFERENCES users(id)
+);
+
+-- 學生表
+CREATE TABLE IF NOT EXISTS students (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id TEXT NOT NULL UNIQUE, -- 9位學號
+    name TEXT NOT NULL,
+    department TEXT NOT NULL, -- 系所年級（如「資管系2」）
+    email TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 學號索引（用於快速搜尋）
+CREATE INDEX IF NOT EXISTS idx_students_student_id ON students(student_id);
+CREATE INDEX IF NOT EXISTS idx_students_name ON students(name);
+
+-- 班級-學生關聯表
+CREATE TABLE IF NOT EXISTS class_students (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id INTEGER NOT NULL,
+    student_id INTEGER NOT NULL,
+    enrolled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+    UNIQUE(class_id, student_id)
+);
+
+-- 成績權重設定表
+CREATE TABLE IF NOT EXISTS grade_weights (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id INTEGER NOT NULL,
+    category TEXT NOT NULL CHECK(category IN ('interaction', 'assignment', 'midterm', 'final')),
+    weight REAL NOT NULL CHECK(weight >= 0 AND weight <= 100),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+    UNIQUE(class_id, category)
+);
+
+-- 課堂互動記錄表
+CREATE TABLE IF NOT EXISTS daily_interactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id INTEGER NOT NULL,
+    student_id INTEGER NOT NULL,
+    date DATE NOT NULL,
+    score REAL NOT NULL DEFAULT 0,
+    note TEXT,
+    week_number INTEGER,
+    recorded_by INTEGER NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+    FOREIGN KEY (recorded_by) REFERENCES users(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_interactions_student_date
+    ON daily_interactions(student_id, date);
+
+-- 作業定義表
+CREATE TABLE IF NOT EXISTS assignments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    max_score REAL NOT NULL DEFAULT 100,
+    weight REAL NOT NULL DEFAULT 1.0, -- 在作業類別中的權重
+    due_date DATE,
+    description TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+);
+
+-- 作業成績表
+CREATE TABLE IF NOT EXISTS assignment_scores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    assignment_id INTEGER NOT NULL,
+    student_id INTEGER NOT NULL,
+    score REAL NOT NULL CHECK(score >= 0),
+    note TEXT,
+    recorded_by INTEGER NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (assignment_id) REFERENCES assignments(id) ON DELETE CASCADE,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+    FOREIGN KEY (recorded_by) REFERENCES users(id),
+    UNIQUE(assignment_id, student_id)
+);
+
+-- 考試定義表
+CREATE TABLE IF NOT EXISTS exams (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    exam_type TEXT NOT NULL CHECK(exam_type IN ('midterm', 'final')),
+    max_score REAL NOT NULL DEFAULT 100,
+    exam_date DATE,
+    description TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+);
+
+-- 考試成績表
+CREATE TABLE IF NOT EXISTS exam_scores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    exam_id INTEGER NOT NULL,
+    student_id INTEGER NOT NULL,
+    score REAL NOT NULL CHECK(score >= 0),
+    note TEXT,
+    recorded_by INTEGER NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+    FOREIGN KEY (recorded_by) REFERENCES users(id),
+    UNIQUE(exam_id, student_id)
+);
+
+-- 審計日誌表（Review 機制）
+CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    table_name TEXT NOT NULL,
+    record_id INTEGER NOT NULL,
+    action TEXT NOT NULL CHECK(action IN ('INSERT', 'UPDATE', 'DELETE')),
+    old_value TEXT, -- JSON 格式
+    new_value TEXT, -- JSON 格式
+    changed_by INTEGER NOT NULL,
+    changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    note TEXT,
+    FOREIGN KEY (changed_by) REFERENCES users(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_log_table_record
+    ON audit_log(table_name, record_id);
+CREATE INDEX IF NOT EXISTS idx_audit_log_changed_at
+    ON audit_log(changed_at DESC);
+
+-- 系統設定表
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    description TEXT,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 初始化預設設定
+INSERT OR IGNORE INTO settings (key, value, description) VALUES
+    ('excel_path', '', 'Excel 檔案路徑'),
+    ('current_class_id', '', '當前選擇的班級 ID'),
+    ('default_interaction_score', '1', '預設互動加分值');
+
+-- 初始化預設權重（需在建立班級後設定）
+-- 課堂互動: 10%, 作業: 30%, 期中: 30%, 期末: 30%
