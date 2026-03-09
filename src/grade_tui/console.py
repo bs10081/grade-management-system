@@ -1,11 +1,13 @@
 """Console 模式成績管理系統"""
 from datetime import date
 from typing import Optional
+from pathlib import Path
 
 from .database.connection import get_db, close_db
 from .services.student import StudentService
 from .services.grade import GradeService
 from .services.class_service import ClassService
+from .services.export import ExcelService
 
 
 class ConsoleGradeSystem:
@@ -17,6 +19,7 @@ class ConsoleGradeSystem:
         self.student_service = StudentService(self.db)
         self.grade_service = GradeService(self.db)
         self.class_service = ClassService(self.db)
+        self.excel_service = ExcelService(self.db)
         self.current_class_id = 1  # 預設班級 ID
         self.current_user_id = 1   # 預設使用者 ID
 
@@ -48,8 +51,10 @@ class ConsoleGradeSystem:
             elif choice == "6":
                 self._set_weights()
             elif choice == "7":
-                self._view_interactions_by_week()
+                self._sync_grades_to_excel()
             elif choice == "8":
+                self._view_interactions_by_week()
+            elif choice == "9":
                 self._semester_settings()
             else:
                 print("無效的選擇，請重新輸入")
@@ -72,8 +77,9 @@ class ConsoleGradeSystem:
         print("4. 期末考成績")
         print("5. 查詢學生成績")
         print("6. 設定權重")
-        print("7. 查看加分記錄（按週）")
-        print("8. 學期設定")
+        print("7. 同步成績到 Excel")
+        print("8. 查看加分記錄（按週）")
+        print("9. 學期設定")
         print("0. 離開")
         print("="*50)
         return input("請選擇: ").strip()
@@ -712,8 +718,16 @@ class ConsoleGradeSystem:
 
         print(f"  總週數: {class_info.total_weeks} 週")
 
+        # 顯示 Excel 匯出路徑設定
+        setting_row = self.db.fetchone(
+            "SELECT value FROM settings WHERE key = 'excel_export_path'"
+        )
+        excel_export_path = setting_row["value"] if setting_row and setting_row["value"] else "（尚未設定，使用專案目錄）"
+        print(f"  Excel 匯出路徑: {excel_export_path}")
+
         print("\n1. 設定學期開始日期")
         print("2. 設定總週數 (16/18)")
+        print("3. 設定 Excel 匯出路徑")
         print("0. 返回")
 
         choice = input("\n請選擇: ").strip()
@@ -724,6 +738,8 @@ class ConsoleGradeSystem:
             self._set_semester_start_date()
         elif choice == "2":
             self._set_total_weeks()
+        elif choice == "3":
+            self._set_excel_export_path()
         else:
             print("無效的選擇")
 
@@ -766,6 +782,127 @@ class ConsoleGradeSystem:
             print(f"✗ 設定失敗: {e}")
         except Exception as e:
             print(f"✗ 設定失敗: {e}")
+
+    def _set_excel_export_path(self):
+        """設定 Excel 匯出路徑"""
+        print("\n設定 Excel 匯出路徑")
+        print("提示: 可使用 ~ 代表家目錄")
+        print("範例: ~/Library/CloudStorage/Dropbox/成績/grades.xlsx")
+
+        # 取得目前設定
+        setting_row = self.db.fetchone(
+            "SELECT value FROM settings WHERE key = 'excel_export_path'"
+        )
+        current_path = setting_row["value"] if setting_row and setting_row["value"] else ""
+
+        if current_path:
+            print(f"目前路徑: {current_path}")
+
+        path_input = input("\n請輸入路徑 (留空取消): ").strip()
+
+        if not path_input:
+            print("取消設定")
+            return
+
+        # 驗證路徑
+        excel_path = self._validate_excel_path(path_input)
+        if not excel_path:
+            return
+
+        try:
+            # 儲存設定
+            self.db.execute(
+                """
+                UPDATE settings
+                SET value = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE key = 'excel_export_path'
+                """,
+                (str(excel_path),)
+            )
+            print(f"✓ Excel 匯出路徑已設定為: {excel_path}")
+        except Exception as e:
+            print(f"✗ 設定失敗: {e}")
+
+    def _sync_grades_to_excel(self):
+        """同步成績到 Excel（使用自訂格式）"""
+        print("\n" + "="*50)
+        print("同步成績到 Excel（自訂格式）")
+        print("="*50)
+
+        # 取得設定的 Excel 匯出路徑
+        setting_row = self.db.fetchone(
+            "SELECT value FROM settings WHERE key = 'excel_export_path'"
+        )
+        default_path = setting_row["value"] if setting_row and setting_row["value"] else ""
+
+        # 如果沒有設定,使用預設路徑
+        if not default_path:
+            default_path = str(Path.cwd() / "grades_export.xlsx")
+            print(f"\n提示: 尚未設定匯出路徑，將使用預設路徑")
+            print(f"（可至「9. 學期設定 > 3. 設定 Excel 匯出路徑」設定）")
+
+        # 讓使用者確認或修改路徑
+        excel_path_str = input(
+            f"\nExcel 檔案路徑 [預設: {default_path}]: "
+        ).strip()
+
+        if not excel_path_str:
+            excel_path_str = default_path
+
+        # 驗證路徑安全性
+        excel_path = self._validate_excel_path(excel_path_str)
+        if not excel_path:
+            return
+
+        # 顯示確認提示
+        print(f"\n即將建立新的成績 Excel 檔案:")
+        print(f"  路徑: {excel_path}")
+        if excel_path.exists():
+            print(f"  ⚠ 檔案已存在，將會被覆寫")
+
+        confirm = input("\n確定繼續？(y/n): ").strip().lower()
+
+        if confirm not in ["y", "yes"]:
+            print("已取消")
+            return
+
+        try:
+            # 執行匯出
+            print("\n匯出中...")
+            result = self.excel_service.create_grade_excel(
+                class_id=self.current_class_id,
+                excel_path=excel_path
+            )
+
+            # 顯示結果
+            print("\n" + "="*50)
+            print("匯出完成！")
+            print("="*50)
+            print(f"✓ 成功匯出: {result['exported_count']} 名學生")
+            print(f"✓ 日期欄位: {result['dates_count']} 個")
+            print(f"✓ 作業欄位: {result['assignments_count']} 個")
+            print(f"✓ 檔案位置: {result['excel_path']}")
+            print("="*50)
+
+        except Exception as e:
+            print(f"\n✗ 匯出失敗: {e}")
+            import traceback
+            traceback.print_exc()
+
+    def _validate_excel_path(self, path_str: str) -> Optional[Path]:
+        """驗證 Excel 檔案路徑的安全性"""
+        try:
+            excel_path = Path(path_str).expanduser().resolve()
+
+            # 檢查檔案副檔名
+            if excel_path.suffix.lower() not in ['.xlsx', '.xls']:
+                print("✗ 只支援 .xlsx 或 .xls 檔案")
+                return None
+
+            return excel_path
+        except (ValueError, RuntimeError) as e:
+            print(f"✗ 無效的檔案路徑: {e}")
+            return None
 
 
 def main():

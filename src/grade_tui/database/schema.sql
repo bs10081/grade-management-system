@@ -170,7 +170,8 @@ CREATE TABLE IF NOT EXISTS settings (
 
 -- 初始化預設設定
 INSERT OR IGNORE INTO settings (key, value, description) VALUES
-    ('excel_path', '', 'Excel 檔案路徑'),
+    ('excel_path', '', 'Excel 檔案路徑（舊格式）'),
+    ('excel_export_path', '', '自訂 Excel 匯出路徑'),
     ('current_class_id', '', '當前選擇的班級 ID'),
     ('default_interaction_score', '1', '預設互動加分值');
 

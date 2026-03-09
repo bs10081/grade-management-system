@@ -178,6 +178,53 @@ class GradeService:
         row = self.db.fetchone(sql, (class_id, student_id))
         return float(row["total"]) if row else 0.0
 
+    def get_interaction_dates(self, class_id: int) -> list[date]:
+        """
+        取得班級所有有課堂互動記錄的日期列表（按日期排序）
+
+        Args:
+            class_id: 班級 ID
+
+        Returns:
+            日期列表
+        """
+        sql = """
+            SELECT DISTINCT date
+            FROM daily_interactions
+            WHERE class_id = ?
+            ORDER BY date
+        """
+        rows = self.db.fetchall(sql, (class_id,))
+        return [date.fromisoformat(row["date"]) for row in rows]
+
+    def get_student_daily_interactions(
+        self,
+        class_id: int,
+        student_id: int
+    ) -> dict[date, float]:
+        """
+        取得學生在每個日期的課堂互動當日總分
+
+        Args:
+            class_id: 班級 ID
+            student_id: 學生 ID
+
+        Returns:
+            日期 -> 當日總分的字典
+        """
+        sql = """
+            SELECT date, SUM(score) as daily_total
+            FROM daily_interactions
+            WHERE class_id = ? AND student_id = ?
+            GROUP BY date
+            ORDER BY date
+        """
+        rows = self.db.fetchall(sql, (class_id, student_id))
+        return {
+            date.fromisoformat(row["date"]): float(row["daily_total"])
+            for row in rows
+        }
+
     def get_interactions_by_week(
         self,
         class_id: int,
@@ -376,6 +423,53 @@ class GradeService:
         row = self.db.fetchone(sql, (class_id, student_id))
         return float(row["average"]) if row and row["average"] is not None else None
 
+    def get_class_assignments(self, class_id: int) -> list[Assignment]:
+        """
+        取得班級所有作業列表（按建立時間排序）
+
+        Args:
+            class_id: 班級 ID
+
+        Returns:
+            作業列表
+        """
+        sql = """
+            SELECT * FROM assignments
+            WHERE class_id = ?
+            ORDER BY created_at
+        """
+        rows = self.db.fetchall(sql, (class_id,))
+        return [self._row_to_assignment(row) for row in rows]
+
+    def get_student_assignment_scores(
+        self,
+        class_id: int,
+        student_id: int
+    ) -> dict[str, Optional[float]]:
+        """
+        取得學生所有作業成績（作業名稱 -> 分數）
+
+        Args:
+            class_id: 班級 ID
+            student_id: 學生 ID
+
+        Returns:
+            作業名稱 -> 分數的字典（未作答的作業不包含在字典中）
+        """
+        sql = """
+            SELECT a.name, asc.score
+            FROM assignments a
+            LEFT JOIN assignment_scores asc
+                ON a.id = asc.assignment_id AND asc.student_id = ?
+            WHERE a.class_id = ?
+            ORDER BY a.created_at
+        """
+        rows = self.db.fetchall(sql, (student_id, class_id))
+        return {
+            row["name"]: float(row["score"]) if row["score"] is not None else None
+            for row in rows
+        }
+
     # ========== 考試 ==========
 
     def create_exam(
@@ -462,6 +556,32 @@ class GradeService:
         )
 
         return self._row_to_exam_score(row)
+
+    def get_student_exam_score(
+        self,
+        class_id: int,
+        student_id: int,
+        exam_type: str
+    ) -> Optional[float]:
+        """
+        取得學生的考試成績
+
+        Args:
+            class_id: 班級 ID
+            student_id: 學生 ID
+            exam_type: 考試類型（'midterm' or 'final'）
+
+        Returns:
+            考試分數或 None（如果找不到）
+        """
+        sql = """
+            SELECT es.score
+            FROM exam_scores es
+            INNER JOIN exams e ON es.exam_id = e.id
+            WHERE e.class_id = ? AND e.exam_type = ? AND es.student_id = ?
+        """
+        row = self.db.fetchone(sql, (class_id, exam_type, student_id))
+        return float(row["score"]) if row else None
 
     # ========== 權重設定 ==========
 

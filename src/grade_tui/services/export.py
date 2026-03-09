@@ -3,8 +3,10 @@ Excel 匯入/匯出服務
 """
 from pathlib import Path
 from typing import Optional
-from datetime import datetime
+from datetime import datetime, date
 import openpyxl
+import shutil
+import sqlite3
 
 from ..database.connection import DatabaseConnection, get_db
 from ..database.models import Student, Class, User
@@ -14,6 +16,15 @@ from .grade import GradeService
 
 class ExcelService:
     """Excel 匯入/匯出服務"""
+
+    # Excel 欄位定義
+    COL_DEPARTMENT = 1    # A
+    COL_STUDENT_ID = 2    # B
+    COL_NAME = 3          # C
+    COL_INTERACTION = 22  # V
+    COL_MIDTERM = 23      # W
+    COL_FINAL = 24        # X
+    COL_TOTAL = 25        # Y
 
     def __init__(self, db: Optional[DatabaseConnection] = None):
         """
@@ -82,9 +93,12 @@ class ExcelService:
                 # 將學生加入班級（如果還不在的話）
                 try:
                     self.student_service.add_student_to_class(class_id, student_db_id)
-                except Exception:
-                    # 可能已經在班級中，忽略錯誤
+                except sqlite3.IntegrityError:
+                    # 學生已在班級中（UNIQUE constraint），這是預期的情況
                     pass
+                except Exception as e:
+                    # 其他非預期的錯誤應該被記錄
+                    print(f"警告: 新增學生到班級時發生錯誤: {e}")
 
                 success_count += 1
 
@@ -95,12 +109,38 @@ class ExcelService:
         workbook.close()
         return success_count, fail_count
 
+    def backup_excel(self, excel_path: Path) -> Path:
+        """
+        備份 Excel 檔案
+
+        Args:
+            excel_path: Excel 檔案路徑
+
+        Returns:
+            備份檔案路徑
+
+        Raises:
+            FileNotFoundError: 檔案不存在
+        """
+        if not excel_path.exists():
+            raise FileNotFoundError(f"檔案不存在: {excel_path}")
+
+        # 建立備份檔名（包含時間戳）
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_name = f"{excel_path.stem}_backup_{timestamp}{excel_path.suffix}"
+        backup_path = excel_path.parent / backup_name
+
+        # 複製檔案
+        shutil.copy2(excel_path, backup_path)
+
+        return backup_path
+
     def export_to_excel(
         self,
         excel_path: Path,
         class_id: int,
         start_row: int = 11
-    ) -> int:
+    ) -> dict:
         """
         匯出成績到 Excel
 
@@ -110,50 +150,350 @@ class ExcelService:
             start_row: 起始列（預設 11）
 
         Returns:
-            匯出學生數量
+            匯出結果字典 {
+                "exported_count": 成功匯出數量,
+                "skipped_count": 跳過數量,
+                "backup_path": 備份檔案路徑
+            }
         """
-        # 取得班級所有學生
+        # 1. 先備份 Excel 檔案
+        backup_path = self.backup_excel(excel_path)
+
+        # 2. 取得班級所有學生
         students = self.student_service.get_class_students(class_id)
 
-        # 載入 Excel
+        # 3. 載入 Excel
         workbook = openpyxl.load_workbook(excel_path)
-        sheet = workbook.active
 
-        # 取得權重
+        try:
+            sheet = workbook.active
+
+            # 4. 取得權重
+            weights = self.grade_service.get_class_weights(class_id)
+
+            # 5. 建立學號到列號的映射（掃描 Excel 中的學號）
+            student_id_to_row = {}
+            max_scan_rows = start_row + 1000  # 設定合理的上限，避免掃描過多空白列
+            scan_limit = min(sheet.max_row + 1, max_scan_rows)
+
+            for row_idx in range(start_row, scan_limit):
+                student_id_cell = sheet.cell(row_idx, self.COL_STUDENT_ID).value
+                if student_id_cell:
+                    student_id_str = str(student_id_cell).strip()
+                    # 基本驗證：學號應該是 9 位數字
+                    if student_id_str and len(student_id_str) == 9 and student_id_str.isdigit():
+                        student_id_to_row[student_id_str] = row_idx
+
+            exported_count = 0
+            skipped_count = 0
+
+            # 6. 遍歷資料庫中的學生，匹配並寫入成績
+            for student in students:
+                # 根據學號匹配 Excel 中的列
+                if student.student_id not in student_id_to_row:
+                    skipped_count += 1
+                    continue
+
+                row_idx = student_id_to_row[student.student_id]
+
+                # 取得各項成績
+                interaction_score = self.grade_service.get_student_interaction_score(
+                    class_id, student.id
+                )
+                midterm_score = self.grade_service.get_student_exam_score(
+                    class_id, student.id, "midterm"
+                )
+                final_score = self.grade_service.get_student_exam_score(
+                    class_id, student.id, "final"
+                )
+
+                # 寫入 Excel
+                sheet.cell(row_idx, self.COL_INTERACTION, interaction_score)
+
+                if midterm_score is not None:
+                    sheet.cell(row_idx, self.COL_MIDTERM, midterm_score)
+
+                if final_score is not None:
+                    sheet.cell(row_idx, self.COL_FINAL, final_score)
+
+                # 計算學期總成績（根據實際存在的成績項目調整權重）
+                total_score = 0.0
+                total_weight = 0.0
+
+                if weights.get("interaction"):
+                    total_score += interaction_score * weights["interaction"]
+                    total_weight += weights["interaction"]
+
+                if weights.get("midterm") and midterm_score is not None:
+                    total_score += midterm_score * weights["midterm"]
+                    total_weight += weights["midterm"]
+
+                if weights.get("final") and final_score is not None:
+                    total_score += final_score * weights["final"]
+                    total_weight += weights["final"]
+
+                # 根據實際權重總和計算
+                if total_weight > 0:
+                    total_score = total_score / total_weight
+                else:
+                    total_score = 0.0
+
+                sheet.cell(row_idx, self.COL_TOTAL, total_score)
+
+                exported_count += 1
+
+            # 7. 儲存
+            workbook.save(excel_path)
+        finally:
+            # 確保檔案被關閉
+            workbook.close()
+
+        return {
+            "exported_count": exported_count,
+            "skipped_count": skipped_count,
+            "backup_path": backup_path
+        }
+
+
+    def create_grade_excel(
+        self,
+        class_id: int,
+        excel_path: Optional[Path] = None
+    ) -> dict:
+        """
+        建立自訂格式的成績 Excel 檔案（多工作表版本）
+
+        Args:
+            class_id: 班級 ID
+            excel_path: Excel 檔案路徑（可選，預設從設定取得或使用專案目錄）
+
+        Returns:
+            匯出結果字典 {
+                "exported_count": 成功匯出數量,
+                "excel_path": Excel 檔案路徑,
+                "dates_count": 日期欄位數量,
+                "assignments_count": 作業欄位數量
+            }
+        """
+        # 1. 決定儲存路徑
+        if excel_path is None:
+            # 從設定取得路徑
+            setting_row = self.db.fetchone(
+                "SELECT value FROM settings WHERE key = 'excel_export_path'"
+            )
+            setting_path = setting_row["value"] if setting_row else ""
+
+            if setting_path:
+                excel_path = Path(setting_path).expanduser().resolve()
+            else:
+                # 預設: 專案目錄
+                excel_path = Path.cwd() / "grades_export.xlsx"
+
+        # 確保目錄存在
+        excel_path.parent.mkdir(parents=True, exist_ok=True)
+
+        # 2. 取得所有學生
+        students = self.student_service.get_class_students(class_id)
+
+        # 3. 取得所有日期和作業
+        interaction_dates = self.grade_service.get_interaction_dates(class_id)
+        assignments = self.grade_service.get_class_assignments(class_id)
+
+        # 4. 取得權重
         weights = self.grade_service.get_class_weights(class_id)
 
-        export_count = 0
-        current_row = start_row
+        # 5. 建立新的 Excel 工作簿
+        workbook = openpyxl.Workbook()
 
-        for student in students:
-            # 取得成績
-            interaction_score = self.grade_service.get_student_interaction_score(
-                class_id, student.id
-            )
-            assignment_score = self.grade_service.get_student_assignment_average(
-                class_id, student.id
-            )
+        try:
+            # === Sheet 1: 總覽 ===
+            sheet_overview = workbook.active
+            sheet_overview.title = "總覽"
 
-            # TODO: 取得期中、期末成績（需要先知道考試 ID）
+            # 表頭
+            headers_overview = ["學號", "系級", "姓名", "平時總分", "作業平均", "期中考", "期末考", "學期成績"]
+            for col_idx, header in enumerate(headers_overview, start=1):
+                sheet_overview.cell(1, col_idx, header)
 
-            # 寫入 Excel
-            sheet.cell(current_row, 1, student.department)
-            sheet.cell(current_row, 2, student.student_id)
-            sheet.cell(current_row, 3, student.name)
+            # 學生資料
+            for row_idx, student in enumerate(students, start=2):
+                # 平時總分
+                interaction_total = self.grade_service.get_student_interaction_score(
+                    class_id, student.id
+                )
+                # 作業平均
+                assignment_avg = self.grade_service.get_student_assignment_average(
+                    class_id, student.id
+                )
+                # 期中考
+                midterm_score = self.grade_service.get_student_exam_score(
+                    class_id, student.id, "midterm"
+                )
+                # 期末考
+                final_score = self.grade_service.get_student_exam_score(
+                    class_id, student.id, "final"
+                )
 
-            # 寫入互動分數到平均欄位（暫時）
-            sheet.cell(current_row, 22, interaction_score)
+                # 學期總成績（根據權重計算）
+                total_score = 0.0
+                total_weight = 0.0
 
-            # TODO: 寫入考試成績和總成績
+                if weights.get("interaction"):
+                    total_score += interaction_total * weights["interaction"]
+                    total_weight += weights["interaction"]
 
-            current_row += 1
-            export_count += 1
+                if weights.get("assignment") and assignment_avg is not None:
+                    total_score += assignment_avg * weights["assignment"]
+                    total_weight += weights["assignment"]
 
-        # 儲存
-        workbook.save(excel_path)
-        workbook.close()
+                if weights.get("midterm") and midterm_score is not None:
+                    total_score += midterm_score * weights["midterm"]
+                    total_weight += weights["midterm"]
 
-        return export_count
+                if weights.get("final") and final_score is not None:
+                    total_score += final_score * weights["final"]
+                    total_weight += weights["final"]
+
+                semester_score = total_score / total_weight if total_weight > 0 else 0.0
+
+                # 寫入資料
+                sheet_overview.cell(row_idx, 1, student.student_id)
+                sheet_overview.cell(row_idx, 2, student.department)
+                sheet_overview.cell(row_idx, 3, student.name)
+                sheet_overview.cell(row_idx, 4, round(interaction_total, 2))
+                if assignment_avg is not None:
+                    sheet_overview.cell(row_idx, 5, round(assignment_avg, 2))
+                if midterm_score is not None:
+                    sheet_overview.cell(row_idx, 6, round(midterm_score, 2))
+                if final_score is not None:
+                    sheet_overview.cell(row_idx, 7, round(final_score, 2))
+                sheet_overview.cell(row_idx, 8, round(semester_score, 2))
+
+            # === Sheet 2: 平時成績 ===
+            sheet_daily = workbook.create_sheet("平時成績")
+
+            # 表頭
+            col_idx = 1
+            sheet_daily.cell(1, col_idx, "學號")
+            col_idx += 1
+            sheet_daily.cell(1, col_idx, "系級")
+            col_idx += 1
+            sheet_daily.cell(1, col_idx, "姓名")
+            col_idx += 1
+
+            for interaction_date in interaction_dates:
+                date_str = f"{interaction_date.month}/{interaction_date.day}"
+                sheet_daily.cell(1, col_idx, date_str)
+                col_idx += 1
+
+            sheet_daily.cell(1, col_idx, "總分")
+
+            # 學生資料
+            for row_idx, student in enumerate(students, start=2):
+                col_idx = 1
+                sheet_daily.cell(row_idx, col_idx, student.student_id)
+                col_idx += 1
+                sheet_daily.cell(row_idx, col_idx, student.department)
+                col_idx += 1
+                sheet_daily.cell(row_idx, col_idx, student.name)
+                col_idx += 1
+
+                daily_interactions = self.grade_service.get_student_daily_interactions(
+                    class_id, student.id
+                )
+                for interaction_date in interaction_dates:
+                    daily_score = daily_interactions.get(interaction_date, 0.0)
+                    if daily_score != 0:
+                        sheet_daily.cell(row_idx, col_idx, daily_score)
+                    col_idx += 1
+
+                interaction_total = self.grade_service.get_student_interaction_score(
+                    class_id, student.id
+                )
+                sheet_daily.cell(row_idx, col_idx, round(interaction_total, 2))
+
+            # === Sheet 3: 作業 ===
+            sheet_assignments = workbook.create_sheet("作業")
+
+            # 表頭
+            col_idx = 1
+            sheet_assignments.cell(1, col_idx, "學號")
+            col_idx += 1
+            sheet_assignments.cell(1, col_idx, "系級")
+            col_idx += 1
+            sheet_assignments.cell(1, col_idx, "姓名")
+            col_idx += 1
+
+            for assignment in assignments:
+                sheet_assignments.cell(1, col_idx, assignment.name)
+                col_idx += 1
+
+            sheet_assignments.cell(1, col_idx, "平均")
+
+            # 學生資料
+            for row_idx, student in enumerate(students, start=2):
+                col_idx = 1
+                sheet_assignments.cell(row_idx, col_idx, student.student_id)
+                col_idx += 1
+                sheet_assignments.cell(row_idx, col_idx, student.department)
+                col_idx += 1
+                sheet_assignments.cell(row_idx, col_idx, student.name)
+                col_idx += 1
+
+                assignment_scores = self.grade_service.get_student_assignment_scores(
+                    class_id, student.id
+                )
+                for assignment in assignments:
+                    score = assignment_scores.get(assignment.name)
+                    if score is not None:
+                        sheet_assignments.cell(row_idx, col_idx, score)
+                    col_idx += 1
+
+                assignment_avg = self.grade_service.get_student_assignment_average(
+                    class_id, student.id
+                )
+                if assignment_avg is not None:
+                    sheet_assignments.cell(row_idx, col_idx, round(assignment_avg, 2))
+
+            # === Sheet 4: 考試 ===
+            sheet_exams = workbook.create_sheet("考試")
+
+            # 表頭
+            headers_exams = ["學號", "系級", "姓名", "期中考", "期末考"]
+            for col_idx, header in enumerate(headers_exams, start=1):
+                sheet_exams.cell(1, col_idx, header)
+
+            # 學生資料
+            for row_idx, student in enumerate(students, start=2):
+                sheet_exams.cell(row_idx, 1, student.student_id)
+                sheet_exams.cell(row_idx, 2, student.department)
+                sheet_exams.cell(row_idx, 3, student.name)
+
+                midterm_score = self.grade_service.get_student_exam_score(
+                    class_id, student.id, "midterm"
+                )
+                if midterm_score is not None:
+                    sheet_exams.cell(row_idx, 4, round(midterm_score, 2))
+
+                final_score = self.grade_service.get_student_exam_score(
+                    class_id, student.id, "final"
+                )
+                if final_score is not None:
+                    sheet_exams.cell(row_idx, 5, round(final_score, 2))
+
+            # 儲存檔案
+            workbook.save(excel_path)
+
+        finally:
+            # 確保工作簿被關閉
+            workbook.close()
+
+        return {
+            "exported_count": len(students),
+            "excel_path": excel_path,
+            "dates_count": len(interaction_dates),
+            "assignments_count": len(assignments)
+        }
 
 
 def initialize_default_data(db: Optional[DatabaseConnection] = None) -> tuple[User, Class]:
@@ -209,6 +549,8 @@ def initialize_default_data(db: Optional[DatabaseConnection] = None) -> tuple[Us
             year=existing_class["year"],
             semester=existing_class["semester"],
             description=existing_class["description"],
+            semester_start_date=date.fromisoformat(existing_class["semester_start_date"]) if existing_class["semester_start_date"] else None,
+            total_weeks=existing_class["total_weeks"] or 16,
             created_by=existing_class["created_by"],
             created_at=datetime.fromisoformat(existing_class["created_at"]),
             updated_at=datetime.fromisoformat(existing_class["updated_at"])
@@ -228,6 +570,8 @@ def initialize_default_data(db: Optional[DatabaseConnection] = None) -> tuple[Us
             year=class_row["year"],
             semester=class_row["semester"],
             description=class_row["description"],
+            semester_start_date=date.fromisoformat(class_row["semester_start_date"]) if class_row["semester_start_date"] else None,
+            total_weeks=class_row["total_weeks"] or 16,
             created_by=class_row["created_by"],
             created_at=datetime.fromisoformat(class_row["created_at"]),
             updated_at=datetime.fromisoformat(class_row["updated_at"])
