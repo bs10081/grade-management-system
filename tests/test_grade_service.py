@@ -154,3 +154,69 @@ def test_record_assignment_score_update(grade_service):
     updated = grade_service.record_assignment_score(assignment.id, 1, 90.0, 1)
 
     assert updated.score == 90.0
+
+
+def test_create_exam(grade_service):
+    """測試建立考試"""
+    exam = grade_service.create_exam(
+        class_id=1,
+        name="期中考",
+        exam_type="midterm",
+        max_score=100.0,
+        description="測試期中考"
+    )
+
+    assert exam.class_id == 1
+    assert exam.name == "期中考"
+    assert exam.exam_type == "midterm"
+    assert exam.max_score == 100.0
+
+
+def test_record_exam_score(grade_service):
+    """測試記錄考試分數"""
+    # 建立考試
+    exam = grade_service.create_exam(1, "期中考", "midterm", 100.0)
+
+    # 記錄分數
+    score = grade_service.record_exam_score(
+        exam_id=exam.id,
+        student_id=1,
+        score=88.0,
+        recorded_by=1,
+        note="表現良好"
+    )
+
+    assert score.exam_id == exam.id
+    assert score.student_id == 1
+    assert score.score == 88.0
+    assert score.note == "表現良好"
+
+
+def test_get_student_exam_score(grade_service):
+    """測試取得學生考試成績"""
+    # 建立期中考和期末考
+    midterm = grade_service.create_exam(1, "期中考", "midterm", 100.0)
+    final = grade_service.create_exam(1, "期末考", "final", 100.0)
+
+    # 記錄期中考分數
+    grade_service.record_exam_score(midterm.id, 1, 85.0, 1)
+    # 記錄期末考分數
+    grade_service.record_exam_score(final.id, 1, 90.0, 1)
+
+    # 查詢期中考成績
+    midterm_score = grade_service.get_student_exam_score(1, 1, "midterm")
+    assert midterm_score == 85.0
+
+    # 查詢期末考成績
+    final_score = grade_service.get_student_exam_score(1, 1, "final")
+    assert final_score == 90.0
+
+
+def test_get_student_exam_score_not_found(grade_service):
+    """測試取得不存在的考試成績"""
+    # 建立考試但不記錄分數
+    grade_service.create_exam(1, "期中考", "midterm", 100.0)
+
+    # 查詢不存在的成績
+    score = grade_service.get_student_exam_score(1, 1, "midterm")
+    assert score is None
