@@ -131,6 +131,20 @@ class ExamScore:
 
 
 @dataclass(frozen=True)
+class AttendanceRecord:
+    """出缺席記錄"""
+    id: int
+    class_id: int
+    student_id: int
+    date: date
+    record_type: str  # 'absent' or 'late'
+    week_number: Optional[int]
+    note: Optional[str]
+    recorded_by: int
+    created_at: datetime
+
+
+@dataclass(frozen=True)
 class AuditLog:
     """審計日誌"""
     id: int

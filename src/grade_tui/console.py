@@ -140,6 +140,7 @@ class ConsoleGradeSystem:
         print(f"\n目前: 第 {current_week} 週")
         print("1. 本週加分（預設）")
         print("2. 補登過去週次")
+        print("3. 登記缺席/遲到")
         print("0. 返回主選單")
 
         choice = input("\n請選擇: ").strip()
@@ -148,6 +149,10 @@ class ConsoleGradeSystem:
             return None, None
         elif choice == "2":
             return self._select_past_week()
+        elif choice == "3":
+            # 呼叫出缺席登記模式
+            self._attendance_mode()
+            return None, None
         else:
             # 預設選擇本週
             return current_week, date.today()
@@ -256,6 +261,81 @@ class ConsoleGradeSystem:
                 print(f"✓ {student.name} 加 {score:+.1f} 分 ({week_info}總計: {total:.1f})\n")
             except Exception as e:
                 print(f"✗ 記錄失敗: {e}\n")
+
+    def _attendance_mode(self):
+        """出缺席登記模式"""
+        print("\n" + "="*50)
+        print("登記缺席/遲到")
+        print("="*50)
+
+        # 取得目前週次
+        current_week = self.grade_service.get_current_week(self.current_class_id)
+        if current_week:
+            print(f"\n目前: 第 {current_week} 週")
+
+        # 選擇記錄類型
+        print("\n記錄類型:")
+        print("1. 缺席")
+        print("2. 遲到")
+        print("0. 返回")
+
+        choice = input("\n請選擇: ").strip()
+
+        if choice == "0":
+            return
+        elif choice == "1":
+            record_type = "absent"
+            type_name = "缺席"
+        elif choice == "2":
+            record_type = "late"
+            type_name = "遲到"
+        else:
+            print("無效的選擇")
+            return
+
+        print(f"\n=== 登記{type_name} ===")
+        print("輸入學號進行登記（輸入 0 結束）\n")
+
+        while True:
+            student_id = input("請輸入學號 (0 結束): ").strip()
+            if student_id == "0":
+                break
+
+            if not student_id:
+                continue
+
+            # 搜尋並選擇學生
+            student = self._select_student(student_id)
+            if not student:
+                print()
+                continue
+
+            # 輸入備註（可選）
+            note = input(f"備註 (可略過): ").strip() or None
+
+            # 記錄出缺席
+            try:
+                record = self.grade_service.add_attendance_record(
+                    class_id=self.current_class_id,
+                    student_id=student.id,
+                    date=date.today(),
+                    record_type=record_type,
+                    recorded_by=self.current_user_id,
+                    note=note
+                )
+
+                week_info = f"（第 {record.week_number} 週）" if record.week_number else ""
+                print(f"✓ 已記錄{type_name}: {student.name} {week_info}\n")
+            except ValueError as e:
+                # 輸入驗證錯誤（如無效的 record_type、未來日期、學生不在班級中等）
+                print(f"✗ 輸入錯誤: {e}\n")
+            except Exception as e:
+                # 其他系統錯誤
+                print(f"✗ 系統錯誤: {e}\n")
+                import traceback
+                traceback.print_exc()
+
+        print("返回選單")
 
     def _assignment_mode(self):
         """作業成績登記模式"""

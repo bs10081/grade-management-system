@@ -3,19 +3,19 @@
 """
 import sqlite3
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 from contextlib import contextmanager
 
 
 class DatabaseConnection:
     """資料庫連線管理器"""
 
-    def __init__(self, db_path: Path):
+    def __init__(self, db_path: Union[Path, str]):
         """
         初始化資料庫連線
 
         Args:
-            db_path: 資料庫檔案路徑
+            db_path: 資料庫檔案路徑（Path 物件、字串路徑或 ":memory:" 用於測試）
         """
         self.db_path = db_path
         self._connection: Optional[sqlite3.Connection] = None
@@ -28,7 +28,10 @@ class DatabaseConnection:
             資料庫連線物件
         """
         if self._connection is None:
-            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            # 如果不是記憶體資料庫，確保目錄存在
+            if self.db_path != ":memory:" and hasattr(self.db_path, 'parent'):
+                self.db_path.parent.mkdir(parents=True, exist_ok=True)
+
             self._connection = sqlite3.connect(
                 self.db_path,
                 check_same_thread=False,

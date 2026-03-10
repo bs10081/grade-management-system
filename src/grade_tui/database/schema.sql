@@ -168,6 +168,28 @@ CREATE TABLE IF NOT EXISTS settings (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 缺席/遲到記錄表
+CREATE TABLE IF NOT EXISTS attendance_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id INTEGER NOT NULL,
+    student_id INTEGER NOT NULL,
+    date DATE NOT NULL,
+    record_type TEXT NOT NULL CHECK(record_type IN ('absent', 'late')),
+    week_number INTEGER,
+    note TEXT,
+    recorded_by INTEGER NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+    FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE RESTRICT,
+    UNIQUE(class_id, student_id, date, record_type)
+);
+
+CREATE INDEX IF NOT EXISTS idx_attendance_student_date
+    ON attendance_records(student_id, date);
+CREATE INDEX IF NOT EXISTS idx_attendance_week
+    ON attendance_records(class_id, week_number);
+
 -- 初始化預設設定
 INSERT OR IGNORE INTO settings (key, value, description) VALUES
     ('excel_path', '', 'Excel 檔案路徑（舊格式）'),

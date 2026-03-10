@@ -14,7 +14,8 @@ from ..database.models import (
     GradeWeight,
     StudentGradeSummary,
     Student,
-    Class
+    Class,
+    AttendanceRecord
 )
 
 
@@ -713,4 +714,211 @@ class GradeService:
             weight=float(row["weight"]),
             created_at=datetime.fromisoformat(row["created_at"]),
             updated_at=datetime.fromisoformat(row["updated_at"])
+        )
+
+    # ========== 出缺席記錄 ==========
+
+    def add_attendance_record(
+        self,
+        class_id: int,
+        student_id: int,
+        date: date,
+        record_type: str,
+        recorded_by: int,
+        note: Optional[str] = None
+    ) -> AttendanceRecord:
+        """
+        新增出缺席記錄
+
+        Args:
+            class_id: 班級 ID
+            student_id: 學生 ID
+            date: 日期
+            record_type: 記錄類型（'absent' or 'late'）
+            recorded_by: 記錄者 ID
+            note: 備註
+
+        Returns:
+            出缺席記錄物件
+
+        Raises:
+            ValueError: 如果參數無效
+        """
+        # 驗證 record_type
+        if record_type not in ['absent', 'late']:
+            raise ValueError(f"Invalid record_type: {record_type}. Must be 'absent' or 'late'")
+
+        # 驗證日期不是未來
+        from datetime import date as date_class
+        today = date_class.today()
+        if date > today:
+            raise ValueError(f"Cannot record attendance for future dates. Date: {date}, Today: {today}")
+
+        # 驗證班級存在
+        class_check = self.db.fetchone("SELECT id FROM classes WHERE id = ?", (class_id,))
+        if not class_check:
+            raise ValueError(f"Class {class_id} does not exist")
+
+        # 驗證學生存在且在班級中
+        student_check = self.db.fetchone(
+            """
+            SELECT cs.id FROM class_students cs
+            WHERE cs.class_id = ? AND cs.student_id = ?
+            """,
+            (class_id, student_id)
+        )
+        if not student_check:
+            raise ValueError(f"Student {student_id} is not enrolled in class {class_id}")
+
+        # 自動計算週次
+        week_number = self.get_current_week(class_id, date)
+
+        sql = """
+            INSERT INTO attendance_records
+            (class_id, student_id, date, record_type, week_number, note, recorded_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(class_id, student_id, date, record_type) DO UPDATE SET
+                note = excluded.note,
+                recorded_by = excluded.recorded_by,
+                week_number = excluded.week_number
+        """
+        self.db.execute(
+            sql,
+            (class_id, student_id, date.isoformat(), record_type, week_number, note, recorded_by)
+        )
+
+        # 取得記錄
+        row = self.db.fetchone(
+            """
+            SELECT * FROM attendance_records
+            WHERE class_id = ? AND student_id = ? AND date = ? AND record_type = ?
+            """,
+            (class_id, student_id, date.isoformat(), record_type)
+        )
+
+        return self._row_to_attendance_record(row)
+
+    def get_attendance_by_week(
+        self,
+        class_id: int,
+        week_number: int
+    ) -> list[tuple[Student, AttendanceRecord]]:
+        """
+        取得指定週次的出缺席記錄
+
+        Args:
+            class_id: 班級 ID
+            week_number: 週次
+
+        Returns:
+            學生和出缺席記錄的 tuple 列表
+        """
+        sql = """
+            SELECT
+                s.id as student_id,
+                s.student_id as student_number,
+                s.name as student_name,
+                s.department,
+                s.email,
+                s.created_at as student_created_at,
+                s.updated_at as student_updated_at,
+                ar.id as record_id,
+                ar.class_id,
+                ar.student_id as record_student_id,
+                ar.date,
+                ar.record_type,
+                ar.week_number,
+                ar.note,
+                ar.recorded_by,
+                ar.created_at as record_created_at
+            FROM attendance_records ar
+            INNER JOIN students s ON ar.student_id = s.id
+            WHERE ar.class_id = ? AND ar.week_number = ?
+            ORDER BY ar.created_at DESC
+        """
+        rows = self.db.fetchall(sql, (class_id, week_number))
+
+        results = []
+        for row in rows:
+            student = Student(
+                id=row["student_id"],
+                student_id=row["student_number"],
+                name=row["student_name"],
+                department=row["department"],
+                email=row["email"],
+                created_at=datetime.fromisoformat(row["student_created_at"]),
+                updated_at=datetime.fromisoformat(row["student_updated_at"])
+            )
+            record = AttendanceRecord(
+                id=row["record_id"],
+                class_id=row["class_id"],
+                student_id=row["record_student_id"],
+                date=date.fromisoformat(row["date"]),
+                record_type=row["record_type"],
+                week_number=row["week_number"],
+                note=row["note"],
+                recorded_by=row["recorded_by"],
+                created_at=datetime.fromisoformat(row["record_created_at"])
+            )
+            results.append((student, record))
+
+        return results
+
+    def get_student_attendance(
+        self,
+        class_id: int,
+        student_id: int
+    ) -> dict[str, int]:
+        """
+        取得學生的出缺席統計
+
+        Args:
+            class_id: 班級 ID
+            student_id: 學生 ID
+
+        Returns:
+            統計字典，包含 absent_count, late_count, total_count
+        """
+        sql = """
+            SELECT
+                SUM(CASE WHEN record_type = 'absent' THEN 1 ELSE 0 END) as absent_count,
+                SUM(CASE WHEN record_type = 'late' THEN 1 ELSE 0 END) as late_count,
+                COUNT(*) as total_count
+            FROM attendance_records
+            WHERE class_id = ? AND student_id = ?
+        """
+        row = self.db.fetchone(sql, (class_id, student_id))
+
+        return {
+            "absent_count": row["absent_count"] or 0,
+            "late_count": row["late_count"] or 0,
+            "total_count": row["total_count"] or 0
+        }
+
+    def delete_attendance_record(self, record_id: int) -> bool:
+        """
+        刪除出缺席記錄
+
+        Args:
+            record_id: 記錄 ID
+
+        Returns:
+            是否成功刪除
+        """
+        sql = "DELETE FROM attendance_records WHERE id = ?"
+        cursor = self.db.execute(sql, (record_id,))
+        return cursor.rowcount > 0
+
+    def _row_to_attendance_record(self, row) -> AttendanceRecord:
+        """將資料列轉換為 AttendanceRecord 物件"""
+        return AttendanceRecord(
+            id=row["id"],
+            class_id=row["class_id"],
+            student_id=row["student_id"],
+            date=date.fromisoformat(row["date"]),
+            record_type=row["record_type"],
+            week_number=row["week_number"],
+            note=row["note"],
+            recorded_by=row["recorded_by"],
+            created_at=datetime.fromisoformat(row["created_at"])
         )
