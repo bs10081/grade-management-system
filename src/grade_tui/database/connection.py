@@ -2,9 +2,9 @@
 資料庫連線管理
 """
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional, Union
-from contextlib import contextmanager
 
 
 class DatabaseConnection:
@@ -51,14 +51,10 @@ class DatabaseConnection:
             self._connection = None
 
     def initialize_schema(self) -> None:
-        """初始化資料庫結構"""
-        schema_path = Path(__file__).parent / "schema.sql"
-        with open(schema_path, "r", encoding="utf-8") as f:
-            schema_sql = f.read()
-
-        conn = self.connect()
-        conn.executescript(schema_sql)
-        conn.commit()
+        """初始化資料庫結構並套用已追蹤 migration。"""
+        self._initialize_base_schema()
+        self._ensure_schema_migrations_table()
+        self._apply_tracked_migrations()
 
     @contextmanager
     def transaction(self):
@@ -120,6 +116,195 @@ class DatabaseConnection:
         """
         cursor = self.execute(sql, parameters)
         return cursor.fetchall()
+
+    def _initialize_base_schema(self) -> None:
+        """建立目前版本的完整 schema（新資料庫直接得到完整結構）。"""
+        schema_path = Path(__file__).parent / "schema.sql"
+        with open(schema_path, "r", encoding="utf-8") as f:
+            schema_sql = f.read()
+
+        conn = self.connect()
+        conn.executescript(schema_sql)
+        conn.commit()
+
+    def _ensure_schema_migrations_table(self) -> None:
+        """建立 migration 追蹤表。"""
+        self.execute(
+            """
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version TEXT PRIMARY KEY,
+                applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+
+    def _apply_tracked_migrations(self) -> None:
+        """套用尚未記錄的 migration。"""
+        for version, handler in self._migration_handlers():
+            if self._is_migration_applied(version):
+                continue
+
+            with self.transaction():
+                handler()
+                self.execute(
+                    """
+                    INSERT OR IGNORE INTO schema_migrations (version)
+                    VALUES (?)
+                    """,
+                    (version,)
+                )
+
+    def _migration_handlers(self):
+        """依序回傳 migration handler。"""
+        return (
+            ("001_add_semester_config", self._apply_migration_001_add_semester_config),
+            ("002_add_groups", self._apply_migration_002_add_groups),
+        )
+
+    def _apply_migration_001_add_semester_config(self) -> None:
+        """補上學期設定與週次欄位。"""
+        if not self._column_exists("classes", "semester_start_date"):
+            self.execute("ALTER TABLE classes ADD COLUMN semester_start_date DATE")
+
+        if not self._column_exists("classes", "total_weeks"):
+            self.execute(
+                """
+                ALTER TABLE classes
+                ADD COLUMN total_weeks INTEGER DEFAULT 16
+                CHECK(total_weeks IN (16, 18))
+                """
+            )
+
+        if not self._column_exists("daily_interactions", "week_number"):
+            self.execute("ALTER TABLE daily_interactions ADD COLUMN week_number INTEGER")
+
+        if (
+            self._column_exists("daily_interactions", "week_number")
+            and not self._index_exists("idx_daily_interactions_week")
+        ):
+            self.execute(
+                """
+                CREATE INDEX idx_daily_interactions_week
+                    ON daily_interactions(class_id, week_number)
+                """
+            )
+
+    def _apply_migration_002_add_groups(self) -> None:
+        """補上 Season AI Workflow 分組資料表與索引。"""
+        if not self._table_exists("groups"):
+            self.execute(
+                """
+                CREATE TABLE groups (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    class_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    description TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+                )
+                """
+            )
+        else:
+            if not self._column_exists("groups", "description"):
+                self.execute("ALTER TABLE groups ADD COLUMN description TEXT")
+            if not self._column_exists("groups", "created_at"):
+                self.execute(
+                    """
+                    ALTER TABLE groups
+                    ADD COLUMN created_at TIMESTAMP
+                    """
+                )
+                self.execute(
+                    """
+                    UPDATE groups
+                    SET created_at = CURRENT_TIMESTAMP
+                    WHERE created_at IS NULL
+                    """
+                )
+
+        if not self._table_exists("group_members"):
+            self.execute(
+                """
+                CREATE TABLE group_members (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    group_id INTEGER NOT NULL,
+                    student_id INTEGER NOT NULL,
+                    is_adjusted BOOLEAN DEFAULT FALSE,
+                    joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
+                    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+                    UNIQUE(group_id, student_id)
+                )
+                """
+            )
+        else:
+            if not self._column_exists("group_members", "is_adjusted"):
+                self.execute(
+                    """
+                    ALTER TABLE group_members
+                    ADD COLUMN is_adjusted BOOLEAN DEFAULT FALSE
+                    """
+                )
+            if not self._column_exists("group_members", "joined_at"):
+                self.execute(
+                    """
+                    ALTER TABLE group_members
+                    ADD COLUMN joined_at TIMESTAMP
+                    """
+                )
+                self.execute(
+                    """
+                    UPDATE group_members
+                    SET joined_at = CURRENT_TIMESTAMP
+                    WHERE joined_at IS NULL
+                    """
+                )
+
+        if not self._index_exists("idx_groups_class"):
+            self.execute("CREATE INDEX idx_groups_class ON groups(class_id)")
+
+        if not self._index_exists("idx_group_members_group"):
+            self.execute("CREATE INDEX idx_group_members_group ON group_members(group_id)")
+
+        if not self._index_exists("idx_group_members_student"):
+            self.execute("CREATE INDEX idx_group_members_student ON group_members(student_id)")
+
+    def _is_migration_applied(self, version: str) -> bool:
+        """檢查 migration 是否已被記錄。"""
+        row = self.fetchone(
+            "SELECT 1 FROM schema_migrations WHERE version = ?",
+            (version,)
+        )
+        return row is not None
+
+    def _table_exists(self, table_name: str) -> bool:
+        """檢查資料表是否存在。"""
+        row = self.fetchone(
+            """
+            SELECT 1
+            FROM sqlite_master
+            WHERE type = 'table' AND name = ?
+            """,
+            (table_name,)
+        )
+        return row is not None
+
+    def _index_exists(self, index_name: str) -> bool:
+        """檢查索引是否存在。"""
+        row = self.fetchone(
+            """
+            SELECT 1
+            FROM sqlite_master
+            WHERE type = 'index' AND name = ?
+            """,
+            (index_name,)
+        )
+        return row is not None
+
+    def _column_exists(self, table_name: str, column_name: str) -> bool:
+        """檢查欄位是否存在。"""
+        rows = self.fetchall(f"PRAGMA table_info({table_name})")
+        return any(row["name"] == column_name for row in rows)
 
 
 # 全域資料庫連線實例

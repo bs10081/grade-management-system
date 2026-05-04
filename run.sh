@@ -1,5 +1,7 @@
 #!/bin/bash
-# 啟動成績管理系統 TUI
+# 啟動成績管理系統 Console 模式
+
+set -euo pipefail
 
 # 啟動虛擬環境
 source .venv/bin/activate
@@ -11,8 +13,12 @@ if [ ! -f "data/grades.db" ]; then
     echo ""
 fi
 
-# 啟動 Console 模式
 echo "啟動成績管理系統 Console 模式..."
 echo ""
 
-python -m grade_tui.console
+if command -v grade-tui >/dev/null 2>&1; then
+    grade-tui
+else
+    echo "找不到 grade-tui 指令，改用 source checkout Console 入口..."
+    PYTHONPATH=src python -m grade_tui.console
+fi

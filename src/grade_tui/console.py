@@ -8,6 +8,7 @@ from .services.student import StudentService
 from .services.grade import GradeService
 from .services.class_service import ClassService
 from .services.export import ExcelService
+from .services.group_service import GroupService
 
 
 class ConsoleGradeSystem:
@@ -20,6 +21,7 @@ class ConsoleGradeSystem:
         self.grade_service = GradeService(self.db)
         self.class_service = ClassService(self.db)
         self.excel_service = ExcelService(self.db)
+        self.group_service = GroupService(self.db)
         self.current_class_id = 1  # 預設班級 ID
         self.current_user_id = 1   # 預設使用者 ID
 
@@ -56,6 +58,8 @@ class ConsoleGradeSystem:
                 self._view_interactions_by_week()
             elif choice == "9":
                 self._semester_settings()
+            elif choice == "10":
+                self._group_mode()
             else:
                 print("無效的選擇，請重新輸入")
 
@@ -80,6 +84,7 @@ class ConsoleGradeSystem:
         print("7. 同步成績到 Excel")
         print("8. 查看加分記錄（按週）")
         print("9. 學期設定")
+        print("10. Season AI Workflow 分組")
         print("0. 離開")
         print("="*50)
         return input("請選擇: ").strip()
@@ -618,6 +623,8 @@ class ConsoleGradeSystem:
             FROM exam_scores es
             INNER JOIN exams e ON es.exam_id = e.id
             WHERE e.class_id = ? AND e.exam_type = 'midterm' AND es.student_id = ?
+            ORDER BY e.created_at DESC, e.id DESC, es.updated_at DESC, es.id DESC
+            LIMIT 1
         """
         midterm = self.db.fetchone(midterm_sql, (self.current_class_id, student.id))
         if midterm:
@@ -631,6 +638,8 @@ class ConsoleGradeSystem:
             FROM exam_scores es
             INNER JOIN exams e ON es.exam_id = e.id
             WHERE e.class_id = ? AND e.exam_type = 'final' AND es.student_id = ?
+            ORDER BY e.created_at DESC, e.id DESC, es.updated_at DESC, es.id DESC
+            LIMIT 1
         """
         final = self.db.fetchone(final_sql, (self.current_class_id, student.id))
         if final:
@@ -890,16 +899,33 @@ class ConsoleGradeSystem:
             return
 
         try:
-            # 儲存設定
+            # 用 upsert 避免 legacy / 異常資料庫缺少設定列時 UPDATE 0 rows
             self.db.execute(
                 """
-                UPDATE settings
-                SET value = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE key = 'excel_export_path'
+                INSERT INTO settings (key, value, description, updated_at)
+                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(key) DO UPDATE SET
+                    value = excluded.value,
+                    description = excluded.description,
+                    updated_at = CURRENT_TIMESTAMP
                 """,
-                (str(excel_path),)
+                (
+                    "excel_export_path",
+                    str(excel_path),
+                    "自訂 Excel 匯出路徑",
+                )
             )
-            print(f"✓ Excel 匯出路徑已設定為: {excel_path}")
+
+            saved_row = self.db.fetchone(
+                "SELECT value FROM settings WHERE key = 'excel_export_path'"
+            )
+            saved_path = saved_row["value"] if saved_row else ""
+
+            if saved_path != str(excel_path):
+                print("✗ Excel 匯出路徑寫入失敗")
+                return
+
+            print(f"✓ Excel 匯出路徑已設定為: {saved_path}")
         except Exception as e:
             print(f"✗ 設定失敗: {e}")
 
@@ -983,6 +1009,187 @@ class ConsoleGradeSystem:
         except (ValueError, RuntimeError) as e:
             print(f"✗ 無效的檔案路徑: {e}")
             return None
+
+    def _group_mode(self):
+        """Season AI Workflow 分組模式"""
+        print("\n" + "="*50)
+        print("Season AI Workflow 分組")
+        print("="*50)
+
+        while True:
+            print("\n1. 執行自動分組")
+            print("2. 查看分組結果")
+            print("3. 匯出到 Excel")
+            print("4. 清除分組")
+            print("0. 返回主選單")
+
+            choice = input("\n請選擇: ").strip()
+
+            if choice == "0":
+                break
+            elif choice == "1":
+                self._execute_grouping()
+            elif choice == "2":
+                self._view_groups()
+            elif choice == "3":
+                self._export_groups_to_excel()
+            elif choice == "4":
+                self._clear_groups()
+            else:
+                print("無效的選擇")
+
+    def _execute_grouping(self):
+        """執行自動分組"""
+        print("\n" + "="*50)
+        print("執行 Season AI Workflow 自動分組")
+        print("="*50)
+
+        # 檢查是否已有分組
+        if self.group_service.has_groups(self.current_class_id):
+            print("\n⚠ 警告: 已存在分組資料")
+            confirm = input("是否清除現有分組並重新分組？(y/n): ").strip().lower()
+            if confirm != "y":
+                print("已取消")
+                return
+
+        try:
+            print("\n分組中...")
+            groups = self.group_service.create_season_ai_workflow_groups(
+                self.current_class_id
+            )
+
+            print("\n" + "="*50)
+            print("分組完成！")
+            print("="*50)
+            print(f"✓ 成功建立 {len(groups)} 個組別")
+
+            # 顯示每組人數
+            for group in groups:
+                members = self.group_service.get_group_members(group.id)
+                adjusted_count = sum(1 for _, m in members if m.is_adjusted)
+                adjusted_info = f"（含 {adjusted_count} 人手動調整）" if adjusted_count > 0 else ""
+                print(f"  {group.name}: {len(members)} 人 {adjusted_info}")
+
+            print("="*50)
+        except ValueError as e:
+            print(f"\n✗ 分組失敗: {e}")
+        except Exception as e:
+            print(f"\n✗ 系統錯誤: {e}")
+            import traceback
+            traceback.print_exc()
+
+    def _view_groups(self):
+        """查看分組結果"""
+        print("\n" + "="*50)
+        print("分組結果")
+        print("="*50)
+
+        groups = self.group_service.get_groups(self.current_class_id)
+
+        if not groups:
+            print("\n尚未建立分組")
+            print("提示: 請先執行「1. 執行自動分組」")
+            return
+
+        # 顯示所有分組
+        for group in groups:
+            members = self.group_service.get_group_members(group.id)
+            print(f"\n【{group.name}】共 {len(members)} 人")
+            print("-" * 50)
+
+            for student, member in members:
+                adjusted_mark = " *" if member.is_adjusted else ""
+                print(f"  {student.student_id} | {student.name:6} | {student.department}{adjusted_mark}")
+
+        print("\n" + "-" * 50)
+        print("* 標記表示該學生為手動調整分配")
+        print(f"\n總計: {len(groups)} 組")
+
+        input("\n按 Enter 繼續...")
+
+    def _export_groups_to_excel(self):
+        """匯出分組到 Excel"""
+        print("\n" + "="*50)
+        print("匯出分組到 Excel")
+        print("="*50)
+
+        # 檢查是否有分組
+        if not self.group_service.has_groups(self.current_class_id):
+            print("\n尚未建立分組")
+            print("提示: 請先執行「1. 執行自動分組」")
+            return
+
+        # 設定匯出路徑
+        default_path = Path.cwd() / "groups_export.xlsx"
+        excel_path_str = input(
+            f"\nExcel 檔案路徑 [預設: {default_path}]: "
+        ).strip()
+
+        if not excel_path_str:
+            excel_path_str = str(default_path)
+
+        # 驗證路徑
+        excel_path = self._validate_excel_path(excel_path_str)
+        if not excel_path:
+            return
+
+        # 顯示確認提示
+        print(f"\n即將匯出分組到 Excel:")
+        print(f"  路徑: {excel_path}")
+        if excel_path.exists():
+            print(f"  ⚠ 檔案已存在，將會被覆寫")
+
+        confirm = input("\n確定繼續？(y/n): ").strip().lower()
+
+        if confirm not in ["y", "yes"]:
+            print("已取消")
+            return
+
+        try:
+            print("\n匯出中...")
+            result = self.group_service.export_to_excel(
+                class_id=self.current_class_id,
+                excel_path=excel_path
+            )
+
+            # 顯示結果
+            print("\n" + "="*50)
+            print("匯出完成！")
+            print("="*50)
+            print(f"✓ 成功匯出: {result['exported_count']} 個組別")
+            print(f"✓ 總學生數: {result['total_students']} 人")
+            print(f"✓ 檔案位置: {result['excel_path']}")
+            print("="*50)
+
+        except ValueError as e:
+            print(f"\n✗ 匯出失敗: {e}")
+        except Exception as e:
+            print(f"\n✗ 系統錯誤: {e}")
+            import traceback
+            traceback.print_exc()
+
+    def _clear_groups(self):
+        """清除分組"""
+        print("\n" + "="*50)
+        print("清除分組")
+        print("="*50)
+
+        if not self.group_service.has_groups(self.current_class_id):
+            print("\n目前沒有分組資料")
+            return
+
+        print("\n⚠ 警告: 此操作將刪除所有分組資料")
+        confirm = input("確定要清除所有分組？(y/n): ").strip().lower()
+
+        if confirm != "y":
+            print("已取消")
+            return
+
+        try:
+            count = self.group_service.clear_groups(self.current_class_id)
+            print(f"\n✓ 已清除 {count} 個分組")
+        except Exception as e:
+            print(f"\n✗ 清除失敗: {e}")
 
 
 def main():

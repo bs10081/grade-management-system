@@ -2,21 +2,18 @@
 測試 Excel 匯出服務
 """
 import pytest
-from pathlib import Path
 from datetime import datetime
 import openpyxl
+import sqlite3
 
 from grade_tui.database.connection import DatabaseConnection
 from grade_tui.services.export import ExcelService
 
 
 @pytest.fixture
-def db():
+def db(tmp_path):
     """測試用資料庫"""
-    db_path = Path("test_export.db")
-    if db_path.exists():
-        db_path.unlink()
-
+    db_path = tmp_path / "test_export.db"
     db = DatabaseConnection(db_path)
     db.initialize_schema()
 
@@ -48,8 +45,6 @@ def db():
     yield db
 
     db.close()
-    if db_path.exists():
-        db_path.unlink()
 
 
 @pytest.fixture
@@ -201,6 +196,85 @@ def test_export_to_excel_student_not_in_excel(excel_service, db, temp_excel):
 
     # 清理備份檔案
     result["backup_path"].unlink()
+
+
+def test_export_to_excel_assignment_only_total_includes_assignment(excel_service, db, temp_excel):
+    """測試舊格式匯出會將作業成績納入學期總分"""
+    from grade_tui.services.grade import GradeService
+
+    grade_service = GradeService(db)
+    grade_service.set_grade_weight(1, "interaction", 0.0)
+    grade_service.set_grade_weight(1, "assignment", 100.0)
+    grade_service.set_grade_weight(1, "midterm", 0.0)
+    grade_service.set_grade_weight(1, "final", 0.0)
+
+    assignment = grade_service.create_assignment(1, "作業一", 100.0)
+    grade_service.record_assignment_score(assignment.id, 1, 88.0, 1)
+
+    result = excel_service.export_to_excel(temp_excel, 1)
+
+    workbook = openpyxl.load_workbook(temp_excel)
+    sheet = workbook.active
+    assert sheet.cell(11, 25).value == 88.0
+    workbook.close()
+
+    result["backup_path"].unlink()
+
+
+def test_import_from_excel_invalid_class_raises_value_error(excel_service, temp_excel):
+    """測試匯入到不存在的班級會直接失敗"""
+    with pytest.raises(ValueError, match="Class 999 does not exist"):
+        excel_service.import_from_excel(temp_excel, 999)
+
+
+def test_import_from_excel_duplicate_enrollment_counts_success(excel_service, db, temp_excel):
+    """測試重複選課視為成功但不重複新增資料"""
+    success, fail = excel_service.import_from_excel(temp_excel, 1)
+
+    assert success == 1
+    assert fail == 0
+    row = db.fetchone(
+        """
+        SELECT COUNT(*) AS count
+        FROM class_students
+        WHERE class_id = ? AND student_id = ?
+        """,
+        (1, 1)
+    )
+    assert row["count"] == 1
+
+
+def test_import_from_excel_rolls_back_unexpected_enrollment_failure(
+    excel_service,
+    db,
+    temp_excel,
+    monkeypatch
+):
+    """測試非預期 enrollment 失敗會 rollback 該列"""
+    workbook = openpyxl.load_workbook(temp_excel)
+    sheet = workbook.active
+    sheet.cell(11, 2, "113213099")
+    sheet.cell(11, 3, "回滾學生")
+    workbook.save(temp_excel)
+    workbook.close()
+
+    def broken_add_student_to_class(class_id, student_id):
+        raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
+
+    monkeypatch.setattr(
+        excel_service.student_service,
+        "add_student_to_class",
+        broken_add_student_to_class
+    )
+
+    success, fail = excel_service.import_from_excel(temp_excel, 1)
+
+    assert success == 0
+    assert fail == 1
+    assert db.fetchone(
+        "SELECT id FROM students WHERE student_id = ?",
+        ("113213099",)
+    ) is None
 
 
 def test_create_grade_excel_multi_sheets(excel_service, db, tmp_path):

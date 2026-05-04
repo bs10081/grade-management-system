@@ -135,6 +135,9 @@ class GradeService:
         if interaction_date is None:
             interaction_date = date.today()
 
+        self._ensure_class_exists(class_id)
+        self._ensure_student_enrolled(class_id, student_id)
+
         # 自動計算週次
         week_number = self.get_current_week(class_id, interaction_date)
 
@@ -376,6 +379,15 @@ class GradeService:
         Returns:
             作業成績物件
         """
+        assignment = self.db.fetchone(
+            "SELECT class_id FROM assignments WHERE id = ?",
+            (assignment_id,)
+        )
+        if not assignment:
+            raise ValueError(f"Assignment {assignment_id} does not exist")
+
+        self._ensure_student_enrolled(assignment["class_id"], student_id)
+
         sql = """
             INSERT INTO assignment_scores
             (assignment_id, student_id, score, note, recorded_by)
@@ -496,6 +508,20 @@ class GradeService:
         Returns:
             考試物件
         """
+        existing_exam = self.db.fetchone(
+            """
+            SELECT id
+            FROM exams
+            WHERE class_id = ? AND exam_type = ?
+            LIMIT 1
+            """,
+            (class_id, exam_type)
+        )
+        if existing_exam:
+            raise ValueError(
+                f"Exam type '{exam_type}' already exists for class {class_id}"
+            )
+
         sql = """
             INSERT INTO exams
             (class_id, name, exam_type, max_score, exam_date, description)
@@ -535,6 +561,15 @@ class GradeService:
         Returns:
             考試成績物件
         """
+        exam = self.db.fetchone(
+            "SELECT class_id FROM exams WHERE id = ?",
+            (exam_id,)
+        )
+        if not exam:
+            raise ValueError(f"Exam {exam_id} does not exist")
+
+        self._ensure_student_enrolled(exam["class_id"], student_id)
+
         sql = """
             INSERT INTO exam_scores
             (exam_id, student_id, score, note, recorded_by)
@@ -580,6 +615,8 @@ class GradeService:
             FROM exam_scores es
             INNER JOIN exams e ON es.exam_id = e.id
             WHERE e.class_id = ? AND e.exam_type = ? AND es.student_id = ?
+            ORDER BY e.created_at DESC, e.id DESC, es.updated_at DESC, es.id DESC
+            LIMIT 1
         """
         row = self.db.fetchone(sql, (class_id, exam_type, student_id))
         return float(row["score"]) if row else None
@@ -715,6 +752,30 @@ class GradeService:
             created_at=datetime.fromisoformat(row["created_at"]),
             updated_at=datetime.fromisoformat(row["updated_at"])
         )
+
+    def _ensure_class_exists(self, class_id: int) -> None:
+        """確認班級存在。"""
+        class_row = self.db.fetchone(
+            "SELECT id FROM classes WHERE id = ?",
+            (class_id,)
+        )
+        if not class_row:
+            raise ValueError(f"Class {class_id} does not exist")
+
+    def _ensure_student_enrolled(self, class_id: int, student_id: int) -> None:
+        """確認學生已選修該班級。"""
+        self._ensure_class_exists(class_id)
+
+        enrollment = self.db.fetchone(
+            """
+            SELECT 1
+            FROM class_students
+            WHERE class_id = ? AND student_id = ?
+            """,
+            (class_id, student_id)
+        )
+        if not enrollment:
+            raise ValueError(f"Student {student_id} is not enrolled in class {class_id}")
 
     # ========== 出缺席記錄 ==========
 

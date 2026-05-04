@@ -1,60 +1,227 @@
 #!/usr/bin/env python3
-"""手動測試 Console 模式的互動功能"""
-import subprocess
+"""Manual-only interaction runner with a safe temp database by default."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import shutil
 import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 
-# 測試輸入序列
-test_inputs = [
-    "1",           # 選擇課堂互動
-    "113213002",   # 輸入學號
-    "+1",          # 輸入分數
-    "test note",   # 輸入備註
-    "",            # 返回主選單
-    "0"            # 離開
-]
 
-# 將輸入序列合併
-input_data = "\n".join(test_inputs) + "\n"
+ROOT = Path(__file__).resolve().parent
+SRC_DIR = ROOT / "src"
+VENV_DIR = ROOT / ".venv"
+VENV_PYTHON = ROOT / ".venv" / "bin" / "python"
 
-print("執行 Console 模式手動測試...")
-print("=" * 50)
-print("測試序列:")
-for i, inp in enumerate(test_inputs, 1):
-    display = inp if inp else "(按 Enter)"
-    print(f"{i}. {display}")
-print("=" * 50)
-print()
+if (
+    VENV_PYTHON.exists()
+    and Path(sys.prefix).resolve() != VENV_DIR.resolve()
+    and os.environ.get("GRADE_TUI_MANUAL_REEXEC") != "1"
+):
+    env = os.environ.copy()
+    env["GRADE_TUI_MANUAL_REEXEC"] = "1"
+    os.execve(str(VENV_PYTHON), [str(VENV_PYTHON), __file__, *sys.argv[1:]], env)
 
-try:
-    # 執行程式並提供輸入
-    result = subprocess.run(
-        ["python", "-m", "grade_tui.console"],
-        input=input_data,
-        text=True,
-        capture_output=True,
-        timeout=10,
-        cwd="/Users/bs10081/Developer/grade-management-system"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from grade_tui.console import ConsoleGradeSystem  # noqa: E402
+from grade_tui.database.connection import DatabaseConnection  # noqa: E402
+
+
+LIVE_DB_PATH = ROOT / "data" / "grades.db"
+DEFAULT_SNAPSHOT = ROOT / "data" / "grades.db.backup-20260420-231949"
+SMOKE_STUDENT_ID = "990000001"
+
+
+def fingerprint(path: Path) -> tuple[int, int, str]:
+    data = path.read_bytes()
+    stat = path.stat()
+    return stat.st_size, stat.st_mtime_ns, hashlib.sha256(data).hexdigest()
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Manual-only interaction runner. Default: seeded temp DB or a temp copy."
+    )
+    parser.add_argument(
+        "--db",
+        type=Path,
+        help="Copy this DB into a temp workspace before running. Omit to use a safe temp DB.",
+    )
+    parser.add_argument(
+        "--in-place",
+        action="store_true",
+        help="Run directly against --db without copying. Requires --allow-live-db.",
+    )
+    parser.add_argument(
+        "--allow-live-db",
+        action="store_true",
+        help="Required together with --in-place to acknowledge live DB writes.",
+    )
+    parser.add_argument(
+        "--keep-workdir",
+        action="store_true",
+        help="Keep the temp workspace for inspection after the run.",
+    )
+    return parser
+
+
+def ensure_smoke_fixture(db: DatabaseConnection) -> tuple[int, int]:
+    user_row = db.fetchone(
+        "SELECT id FROM users WHERE username = ?",
+        ("manual_smoke_teacher",),
+    )
+    if user_row:
+        user_id = user_row["id"]
+    else:
+        user_id = db.execute(
+            "INSERT INTO users (username, display_name, role) VALUES (?, ?, ?)",
+            ("manual_smoke_teacher", "Manual Smoke Teacher", "teacher"),
+        ).lastrowid
+
+    student_row = db.fetchone(
+        "SELECT id FROM students WHERE student_id = ?",
+        (SMOKE_STUDENT_ID,),
+    )
+    if student_row:
+        student_id = student_row["id"]
+    else:
+        student_id = db.execute(
+            "INSERT INTO students (student_id, name, department) VALUES (?, ?, ?)",
+            (SMOKE_STUDENT_ID, "Smoke Student", "資管系2"),
+        ).lastrowid
+
+    class_row = db.fetchone(
+        "SELECT id FROM classes WHERE name = ? AND created_by = ?",
+        ("Console Smoke Class", user_id),
+    )
+    if class_row:
+        class_id = class_row["id"]
+    else:
+        class_id = db.execute(
+            "INSERT INTO classes (name, year, semester, created_by) VALUES (?, ?, ?, ?)",
+            ("Console Smoke Class", 2026, 2, user_id),
+        ).lastrowid
+
+    db.execute(
+        "INSERT OR IGNORE INTO class_students (class_id, student_id) VALUES (?, ?)",
+        (class_id, student_id),
+    )
+    return user_id, class_id
+
+
+def prepare_db(args: argparse.Namespace, workspace_dir: Path) -> tuple[DatabaseConnection, str]:
+    if args.in_place:
+        if not args.db:
+            raise SystemExit("--in-place 需要搭配 --db。")
+        if not args.allow_live_db:
+            raise SystemExit("--in-place 需要額外加上 --allow-live-db。")
+        db = DatabaseConnection(args.db.expanduser().resolve())
+        db.connect()
+        return db, f"live in-place: {Path(db.db_path)}"
+
+    db_path = workspace_dir / "manual_interaction.db"
+    if args.db:
+        source = args.db.expanduser().resolve()
+        if not source.exists():
+            raise SystemExit(f"找不到指定的 DB: {source}")
+        shutil.copy2(source, db_path)
+        return DatabaseConnection(db_path), f"temp copy of {source}"
+
+    if DEFAULT_SNAPSHOT.exists():
+        shutil.copy2(DEFAULT_SNAPSHOT, db_path)
+        db = DatabaseConnection(db_path)
+        db.connect()
+        return db, f"temp copy of snapshot {DEFAULT_SNAPSHOT}"
+
+    db = DatabaseConnection(db_path)
+    db.initialize_schema()
+    return db, "seeded temp DB"
+
+
+def run_interaction_sequence(db: DatabaseConnection) -> int:
+    user_id, class_id = ensure_smoke_fixture(db)
+    student_id = db.fetchone(
+        "SELECT id FROM students WHERE student_id = ?",
+        (SMOKE_STUDENT_ID,),
+    )["id"]
+    live_before = fingerprint(LIVE_DB_PATH)
+
+    test_inputs = iter(
+        [
+            "1",
+            SMOKE_STUDENT_ID,
+            "+1",
+            "test note",
+            "",
+            "0",
+        ]
     )
 
-    print("程式輸出:")
+    with patch("grade_tui.console.get_db", return_value=db), patch(
+        "grade_tui.console.close_db", side_effect=db.close
+    ), patch("builtins.input", lambda _="": next(test_inputs)):
+        system = ConsoleGradeSystem()
+        system.current_user_id = user_id
+        system.current_class_id = class_id
+        system.run()
+
+    live_after = fingerprint(LIVE_DB_PATH)
+    interaction_row = db.fetchone(
+        """
+        SELECT score, note
+        FROM daily_interactions
+        WHERE class_id = ? AND student_id = ?
+        ORDER BY id DESC
+        LIMIT 1
+        """,
+        (class_id, student_id),
+    )
+
+    print()
     print("=" * 50)
-    print(result.stdout)
+    print("Manual interaction 驗證")
+    print("=" * 50)
+    print(f"Live DB 未改動: {'YES' if live_before == live_after else 'NO'}")
+    print(f"互動紀錄建立: {'YES' if interaction_row else 'NO'}")
 
-    if result.stderr:
-        print("\n錯誤輸出:")
-        print("=" * 50)
-        print(result.stderr)
+    if live_before != live_after:
+        print("✗ 偵測到 live DB fingerprint 改變。")
+        return 1
+    if not interaction_row:
+        print("✗ 沒有建立互動紀錄。")
+        return 1
 
-    if result.returncode == 0:
-        print("\n✓ 測試成功！數字和字母輸入功能正常")
-        sys.exit(0)
-    else:
-        print(f"\n✗ 程式返回錯誤碼: {result.returncode}")
-        sys.exit(1)
+    print(f"✓ 最近一筆互動分數: {float(interaction_row['score']):+.1f}")
+    print(f"✓ 最近一筆互動備註: {interaction_row['note']}")
+    return 0
 
-except subprocess.TimeoutExpired:
-    print("\n✗ 測試超時")
-    sys.exit(1)
-except Exception as e:
-    print(f"\n✗ 測試失敗: {e}")
-    sys.exit(1)
+
+def main() -> int:
+    args = build_parser().parse_args()
+    workspace_dir = Path(tempfile.mkdtemp(prefix="grade-tui-manual-interaction-"))
+
+    print("MANUAL ONLY")
+    print("預設只使用 temp DB 或 DB 複本，不會直接寫入 data/grades.db。")
+    if args.in_place:
+        print("警告: 你已選擇 in-place 模式，腳本將直接操作指定 DB。")
+
+    try:
+        db, source_desc = prepare_db(args, workspace_dir)
+        print(f"資料來源: {source_desc}")
+        return run_interaction_sequence(db)
+    finally:
+        if args.keep_workdir:
+            print(f"保留工作目錄供檢查: {workspace_dir}")
+        else:
+            shutil.rmtree(workspace_dir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

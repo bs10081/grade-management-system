@@ -55,6 +55,9 @@ class ClassService:
         Returns:
             更新後的班級物件
         """
+        if not self.get_class(class_id):
+            raise ValueError(f"Class {class_id} does not exist")
+
         updates = []
         params = []
 
@@ -80,10 +83,16 @@ class ClassService:
             WHERE id = ?
         """
 
-        self.db.execute(sql, tuple(params))
+        cursor = self.db.execute(sql, tuple(params))
+        if cursor.rowcount == 0:
+            raise ValueError(f"Class {class_id} does not exist")
 
         # 取得更新後的記錄
-        return self.get_class(class_id)
+        updated_class = self.get_class(class_id)
+        if not updated_class:
+            raise ValueError(f"Class {class_id} does not exist")
+
+        return updated_class
 
     def _row_to_class(self, row) -> Class:
         """將資料列轉換為 Class 物件"""

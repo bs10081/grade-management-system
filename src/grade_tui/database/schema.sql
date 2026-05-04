@@ -11,6 +11,12 @@ CREATE TABLE IF NOT EXISTS users (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Migration 追蹤表
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version TEXT PRIMARY KEY,
+    applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- 班級/課程表
 CREATE TABLE IF NOT EXISTS classes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -189,6 +195,32 @@ CREATE INDEX IF NOT EXISTS idx_attendance_student_date
     ON attendance_records(student_id, date);
 CREATE INDEX IF NOT EXISTS idx_attendance_week
     ON attendance_records(class_id, week_number);
+
+-- Season AI Workflow 分組表
+CREATE TABLE IF NOT EXISTS groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+);
+
+-- 分組成員表
+CREATE TABLE IF NOT EXISTS group_members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    student_id INTEGER NOT NULL,
+    is_adjusted BOOLEAN DEFAULT FALSE,  -- 是否為手動調整
+    joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+    UNIQUE(group_id, student_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_groups_class ON groups(class_id);
+CREATE INDEX IF NOT EXISTS idx_group_members_group ON group_members(group_id);
+CREATE INDEX IF NOT EXISTS idx_group_members_student ON group_members(student_id);
 
 -- 初始化預設設定
 INSERT OR IGNORE INTO settings (key, value, description) VALUES

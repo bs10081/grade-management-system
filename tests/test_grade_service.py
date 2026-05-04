@@ -3,7 +3,6 @@
 """
 import pytest
 from datetime import date
-from pathlib import Path
 
 from grade_tui.database.connection import DatabaseConnection
 from grade_tui.services.student import StudentService
@@ -11,12 +10,9 @@ from grade_tui.services.grade import GradeService
 
 
 @pytest.fixture
-def db():
+def db(tmp_path):
     """測試用資料庫"""
-    db_path = Path("test_grades.db")
-    if db_path.exists():
-        db_path.unlink()
-
+    db_path = tmp_path / "test_grades.db"
     db = DatabaseConnection(db_path)
     db.initialize_schema()
 
@@ -48,8 +44,6 @@ def db():
     yield db
 
     db.close()
-    if db_path.exists():
-        db_path.unlink()
 
 
 @pytest.fixture
@@ -86,6 +80,17 @@ def test_get_student_interaction_score(grade_service):
     total = grade_service.get_student_interaction_score(1, 1)
 
     assert total == 4.5
+
+
+def test_add_daily_interaction_requires_enrollment(grade_service, db):
+    """測試未選課學生不能新增課堂互動"""
+    db.execute(
+        "INSERT INTO students (student_id, name, department) VALUES (?, ?, ?)",
+        ("113213099", "未選課學生", "資管系2")
+    )
+
+    with pytest.raises(ValueError, match="not enrolled"):
+        grade_service.add_daily_interaction(1, 2, 1.0, 1)
 
 
 def test_set_and_get_grade_weights(grade_service):
@@ -156,6 +161,24 @@ def test_record_assignment_score_update(grade_service):
     assert updated.score == 90.0
 
 
+def test_record_assignment_score_requires_assignment(grade_service):
+    """測試記錄不存在的作業會失敗"""
+    with pytest.raises(ValueError, match="Assignment 999 does not exist"):
+        grade_service.record_assignment_score(999, 1, 85.0, 1)
+
+
+def test_record_assignment_score_requires_enrollment(grade_service, db):
+    """測試未選課學生不能記錄作業分數"""
+    assignment = grade_service.create_assignment(1, "作業一", 100.0)
+    db.execute(
+        "INSERT INTO students (student_id, name, department) VALUES (?, ?, ?)",
+        ("113213099", "未選課學生", "資管系2")
+    )
+
+    with pytest.raises(ValueError, match="not enrolled"):
+        grade_service.record_assignment_score(assignment.id, 2, 85.0, 1)
+
+
 def test_create_exam(grade_service):
     """測試建立考試"""
     exam = grade_service.create_exam(
@@ -170,6 +193,14 @@ def test_create_exam(grade_service):
     assert exam.name == "期中考"
     assert exam.exam_type == "midterm"
     assert exam.max_score == 100.0
+
+
+def test_create_exam_rejects_duplicate_exam_type(grade_service):
+    """測試同班同類型考試不可重複建立"""
+    grade_service.create_exam(1, "期中考", "midterm", 100.0)
+
+    with pytest.raises(ValueError, match="already exists"):
+        grade_service.create_exam(1, "補考期中考", "midterm", 100.0)
 
 
 def test_record_exam_score(grade_service):
@@ -190,6 +221,24 @@ def test_record_exam_score(grade_service):
     assert score.student_id == 1
     assert score.score == 88.0
     assert score.note == "表現良好"
+
+
+def test_record_exam_score_requires_exam(grade_service):
+    """測試記錄不存在的考試會失敗"""
+    with pytest.raises(ValueError, match="Exam 999 does not exist"):
+        grade_service.record_exam_score(999, 1, 88.0, 1)
+
+
+def test_record_exam_score_requires_enrollment(grade_service, db):
+    """測試未選課學生不能記錄考試分數"""
+    exam = grade_service.create_exam(1, "期中考", "midterm", 100.0)
+    db.execute(
+        "INSERT INTO students (student_id, name, department) VALUES (?, ?, ?)",
+        ("113213099", "未選課學生", "資管系2")
+    )
+
+    with pytest.raises(ValueError, match="not enrolled"):
+        grade_service.record_exam_score(exam.id, 2, 88.0, 1)
 
 
 def test_get_student_exam_score(grade_service):
@@ -220,3 +269,41 @@ def test_get_student_exam_score_not_found(grade_service):
     # 查詢不存在的成績
     score = grade_service.get_student_exam_score(1, 1, "midterm")
     assert score is None
+
+
+def test_get_student_exam_score_uses_latest_duplicate_exam(grade_service, db):
+    """測試歷史重複考試資料會穩定取最新一筆"""
+    db.execute(
+        """
+        INSERT INTO exams (class_id, name, exam_type, max_score, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (1, "舊期中考", "midterm", 100.0, "2026-03-01 10:00:00")
+    )
+    older_exam_id = db.fetchone("SELECT last_insert_rowid() AS id")["id"]
+    db.execute(
+        """
+        INSERT INTO exams (class_id, name, exam_type, max_score, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (1, "新期中考", "midterm", 100.0, "2026-03-10 10:00:00")
+    )
+    newer_exam_id = db.fetchone("SELECT last_insert_rowid() AS id")["id"]
+
+    db.execute(
+        """
+        INSERT INTO exam_scores (exam_id, student_id, score, recorded_by, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (older_exam_id, 1, 70.0, 1, "2026-03-01 10:00:00")
+    )
+    db.execute(
+        """
+        INSERT INTO exam_scores (exam_id, student_id, score, recorded_by, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (newer_exam_id, 1, 95.0, 1, "2026-03-10 10:00:00")
+    )
+
+    score = grade_service.get_student_exam_score(1, 1, "midterm")
+    assert score == 95.0

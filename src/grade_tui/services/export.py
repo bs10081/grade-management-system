@@ -57,6 +57,14 @@ class ExcelService:
         workbook = openpyxl.load_workbook(excel_path)
         sheet = workbook.active
 
+        class_row = self.db.fetchone(
+            "SELECT id FROM classes WHERE id = ?",
+            (class_id,)
+        )
+        if not class_row:
+            workbook.close()
+            raise ValueError(f"Class {class_id} does not exist")
+
         success_count = 0
         fail_count = 0
 
@@ -75,30 +83,33 @@ class ExcelService:
                 continue
 
             try:
-                # 檢查學生是否已存在
-                existing = self.student_service.get_student_by_student_id(student_id)
+                with self.db.transaction():
+                    # 檢查學生是否已存在
+                    existing = self.student_service.get_student_by_student_id(student_id)
 
-                if existing:
-                    # 學生已存在，確保在班級中
-                    student_db_id = existing.id
-                else:
-                    # 建立新學生
-                    new_student = self.student_service.create_student(
-                        student_id=student_id,
-                        name=name,
-                        department=department
-                    )
-                    student_db_id = new_student.id
+                    if existing:
+                        student_db_id = existing.id
+                    else:
+                        new_student = self.student_service.create_student(
+                            student_id=student_id,
+                            name=name,
+                            department=department
+                        )
+                        student_db_id = new_student.id
 
-                # 將學生加入班級（如果還不在的話）
-                try:
-                    self.student_service.add_student_to_class(class_id, student_db_id)
-                except sqlite3.IntegrityError:
-                    # 學生已在班級中（UNIQUE constraint），這是預期的情況
-                    pass
-                except Exception as e:
-                    # 其他非預期的錯誤應該被記錄
-                    print(f"警告: 新增學生到班級時發生錯誤: {e}")
+                    try:
+                        self.student_service.add_student_to_class(class_id, student_db_id)
+                    except sqlite3.IntegrityError as exc:
+                        enrollment = self.db.fetchone(
+                            """
+                            SELECT 1
+                            FROM class_students
+                            WHERE class_id = ? AND student_id = ?
+                            """,
+                            (class_id, student_db_id)
+                        )
+                        if not enrollment:
+                            raise exc
 
                 success_count += 1
 
@@ -206,6 +217,9 @@ class ExcelService:
                 final_score = self.grade_service.get_student_exam_score(
                     class_id, student.id, "final"
                 )
+                assignment_avg = self.grade_service.get_student_assignment_average(
+                    class_id, student.id
+                )
 
                 # 寫入 Excel
                 sheet.cell(row_idx, self.COL_INTERACTION, interaction_score)
@@ -231,6 +245,10 @@ class ExcelService:
                 if weights.get("final") and final_score is not None:
                     total_score += final_score * weights["final"]
                     total_weight += weights["final"]
+
+                if weights.get("assignment") and assignment_avg is not None:
+                    total_score += assignment_avg * weights["assignment"]
+                    total_weight += weights["assignment"]
 
                 # 根據實際權重總和計算
                 if total_weight > 0:
@@ -586,8 +604,19 @@ def initialize_default_data(db: Optional[DatabaseConnection] = None) -> tuple[Us
 
     # 更新設定
     db.execute(
-        "UPDATE settings SET value = ? WHERE key = 'current_class_id'",
-        (str(cls.id),)
+        """
+        INSERT INTO settings (key, value, description, updated_at)
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value,
+            description = excluded.description,
+            updated_at = CURRENT_TIMESTAMP
+        """,
+        (
+            "current_class_id",
+            str(cls.id),
+            "當前選擇的班級 ID",
+        )
     )
 
     return user, cls

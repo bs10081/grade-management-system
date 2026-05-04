@@ -3,7 +3,6 @@
 """
 import pytest
 from datetime import date, timedelta
-from pathlib import Path
 from grade_tui.services.grade import GradeService
 from grade_tui.services.class_service import ClassService
 from grade_tui.services.student import StudentService
@@ -11,12 +10,9 @@ from grade_tui.database.connection import DatabaseConnection
 
 
 @pytest.fixture
-def db():
+def db(tmp_path):
     """測試用資料庫連線"""
-    db_path = Path("test_week_feature.db")
-    if db_path.exists():
-        db_path.unlink()
-
+    db_path = tmp_path / "test_week_feature.db"
     db = DatabaseConnection(db_path)
     db.initialize_schema()
 
@@ -36,12 +32,16 @@ def db():
         VALUES (1, '113213001', '測試學生', '資管系2')
         """
     )
+    db.execute(
+        """
+        INSERT INTO class_students (class_id, student_id)
+        VALUES (1, 1)
+        """
+    )
 
     yield db
 
     db.close()
-    if db_path.exists():
-        db_path.unlink()
 
 
 def test_get_current_week_no_config(db):
@@ -230,6 +230,17 @@ def test_update_total_weeks_validation(db):
         class_service.update_semester_config(
             class_id=1,
             total_weeks=20
+        )
+
+
+def test_update_semester_config_missing_class_raises(db):
+    """測試更新不存在班級時會拋出錯誤"""
+    class_service = ClassService(db)
+
+    with pytest.raises(ValueError, match="Class 999 does not exist"):
+        class_service.update_semester_config(
+            class_id=999,
+            total_weeks=16
         )
 
 

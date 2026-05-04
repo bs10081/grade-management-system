@@ -10,20 +10,15 @@ from grade_tui.services.student import StudentService
 
 
 @pytest.fixture
-def db():
+def db(tmp_path):
     """測試用資料庫"""
-    db_path = Path("test_grades.db")
-    if db_path.exists():
-        db_path.unlink()
-
+    db_path = tmp_path / "test_grades.db"
     db = DatabaseConnection(db_path)
     db.initialize_schema()
 
     yield db
 
     db.close()
-    if db_path.exists():
-        db_path.unlink()
 
 
 @pytest.fixture
@@ -44,6 +39,16 @@ def test_create_student(student_service):
     assert student.name == "測試學生"
     assert student.department == "資管系2"
     assert isinstance(student.created_at, datetime)
+
+
+def test_create_student_invalid_student_id(student_service):
+    """測試建立學生時驗證學號格式"""
+    with pytest.raises(ValueError, match="9 位數字"):
+        student_service.create_student(
+            student_id="ABC123",
+            name="測試學生",
+            department="資管系2"
+        )
 
 
 def test_get_student_by_student_id(student_service):
@@ -87,6 +92,50 @@ def test_search_students_by_name(student_service):
 
     assert len(results) == 1
     assert results[0].name == "張三"
+
+
+def test_search_students_by_partial_name(student_service):
+    """測試部分姓名搜尋"""
+    student_service.create_student("113213001", "王小明", "資管系2")
+    student_service.create_student("113213002", "王大明", "資管系2")
+    student_service.create_student("113213003", "李小華", "資管系2")
+
+    # 搜尋 "小"
+    results = student_service.search_students("小")
+
+    assert len(results) == 2
+    assert any(s.name == "王小明" for s in results)
+    assert any(s.name == "李小華" for s in results)
+
+
+def test_search_students_fuzzy_name(student_service):
+    """測試模糊姓名搜尋（容錯）"""
+    student_service.create_student("113213001", "王小明", "資管系2")
+    student_service.create_student("113213002", "張大華", "資管系2")
+
+    # 測試錯別字：王曉明 → 王小明
+    results = student_service.search_students("王曉明")
+
+    # 應該找到相似的名字
+    assert len(results) >= 1
+    # 王小明應該在結果中（因為相似度高）
+    assert any(s.name == "王小明" for s in results)
+
+
+def test_search_students_fuzzy_keeps_duplicate_names(student_service):
+    """測試模糊搜尋保留同名學生"""
+    student_service.create_student("113213001", "王小明", "資管系2")
+    student_service.create_student("113213002", "王小明", "資管系3")
+    student_service.create_student("113213003", "王大明", "資管系2")
+
+    results = student_service.search_students("王曉明")
+
+    duplicate_name_results = [student for student in results if student.name == "王小明"]
+    assert len(duplicate_name_results) == 2
+    assert [student.student_id for student in duplicate_name_results] == [
+        "113213001",
+        "113213002",
+    ]
 
 
 def test_add_student_to_class(student_service, db):

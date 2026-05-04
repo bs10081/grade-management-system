@@ -3,7 +3,8 @@
 """
 from datetime import datetime
 from typing import Optional
-from pathlib import Path
+
+from rapidfuzz import fuzz
 
 from ..database.connection import DatabaseConnection, get_db
 from ..database.models import Student, ClassStudent
@@ -40,6 +41,9 @@ class StudentService:
         Returns:
             建立的學生物件
         """
+        if len(student_id) != 9 or not student_id.isdigit():
+            raise ValueError("學號必須為 9 位數字")
+
         sql = """
             INSERT INTO students (student_id, name, department, email)
             VALUES (?, ?, ?, ?)
@@ -99,16 +103,18 @@ class StudentService:
             )
         return None
 
-    def search_students(self, keyword: str) -> list[Student]:
+    def search_students(self, keyword: str, fuzzy: bool = True) -> list[Student]:
         """
-        搜尋學生（學號或姓名）
+        搜尋學生（學號或姓名，支援模糊搜尋）
 
         Args:
             keyword: 搜尋關鍵字
+            fuzzy: 是否啟用模糊搜尋（預設 True）
 
         Returns:
             學生列表
         """
+        # 先使用精確匹配（LIKE 查詢）
         sql = """
             SELECT * FROM students
             WHERE student_id LIKE ? OR name LIKE ?
@@ -116,18 +122,53 @@ class StudentService:
         """
         rows = self.db.fetchall(sql, (f"%{keyword}%", f"%{keyword}%"))
 
-        return [
-            Student(
-                id=row["id"],
-                student_id=row["student_id"],
-                name=row["name"],
-                department=row["department"],
-                email=row["email"],
-                created_at=datetime.fromisoformat(row["created_at"]),
-                updated_at=datetime.fromisoformat(row["updated_at"])
-            )
-            for row in rows
-        ]
+        if rows:
+            # 找到精確匹配，直接返回
+            return [
+                Student(
+                    id=row["id"],
+                    student_id=row["student_id"],
+                    name=row["name"],
+                    department=row["department"],
+                    email=row["email"],
+                    created_at=datetime.fromisoformat(row["created_at"]),
+                    updated_at=datetime.fromisoformat(row["updated_at"])
+                )
+                for row in rows
+            ]
+
+        # 沒有精確匹配且啟用模糊搜尋，使用模糊匹配
+        if fuzzy:
+            all_students_sql = "SELECT * FROM students ORDER BY student_id"
+            all_rows = self.db.fetchall(all_students_sql)
+
+            if not all_rows:
+                return []
+
+            # 建立學生物件列表
+            all_students = [
+                Student(
+                    id=row["id"],
+                    student_id=row["student_id"],
+                    name=row["name"],
+                    department=row["department"],
+                    email=row["email"],
+                    created_at=datetime.fromisoformat(row["created_at"]),
+                    updated_at=datetime.fromisoformat(row["updated_at"])
+                )
+                for row in all_rows
+            ]
+
+            matches = []
+            for student in all_students:
+                score = fuzz.ratio(keyword, student.name)
+                if score >= 60:
+                    matches.append((score, student.student_id, student.id, student))
+
+            matches.sort(key=lambda item: (-item[0], item[1], item[2]))
+            return [student for _, _, _, student in matches[:5]]
+
+        return []
 
     def get_class_students(self, class_id: int) -> list[Student]:
         """

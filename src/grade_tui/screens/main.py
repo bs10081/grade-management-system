@@ -48,8 +48,8 @@ class MainScreen(Screen):
 
         # 快速輸入區（水平排列）
         with Horizontal(id="input-row"):
-            yield Static("學號:", classes="input-label")
-            yield Input(placeholder="113213___", id="input-student-id")
+            yield Static("學號/姓名:", classes="input-label")
+            yield Input(placeholder="113213___ 或 王小明", id="input-student-id")
             yield Static("分數:", classes="input-label")
             yield Input(placeholder="+1", id="input-score", value="+1")
             yield Static("備註:", classes="input-label")
@@ -253,18 +253,18 @@ class MainScreen(Screen):
         note = note_input.value.strip()
 
         if not student_id:
-            self.notify("請輸入學號", severity="error")
+            self.notify("請輸入學號或姓名", severity="error")
             return
 
-        # 搜尋學生（支援部分學號）
+        # 搜尋學生（支援部分學號或姓名）
         students = self.student_service.search_students(student_id)
 
         if not students:
-            self.notify(f"找不到學號: {student_id}", severity="error")
+            self.notify(f"找不到學生: {student_id}", severity="error")
             return
 
         if len(students) > 1:
-            self.notify(f"找到多位學生，請輸入完整學號", severity="warning")
+            self.notify(f"找到 {len(students)} 位學生，請輸入更完整的資訊", severity="warning")
             return
 
         student = students[0]

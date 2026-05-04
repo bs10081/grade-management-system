@@ -201,3 +201,23 @@ class StudentGradeSummary:
         final_total = (total / total_weight * 100) if total_weight > 0 else None
 
         return replace(self, total_score=final_total)
+
+
+@dataclass(frozen=True)
+class Group:
+    """分組"""
+    id: int
+    class_id: int
+    name: str
+    description: Optional[str]
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class GroupMember:
+    """分組成員"""
+    id: int
+    group_id: int
+    student_id: int
+    is_adjusted: bool  # 是否為手動調整
+    joined_at: datetime

@@ -738,6 +738,68 @@ class TestConsoleGradeSystem:
             captured = capsys.readouterr()
             assert "無效的權重值" in captured.out
 
+    def test_set_excel_export_path_upserts_missing_setting_row(
+        self,
+        temp_db,
+        monkeypatch,
+        tmp_path
+    ):
+        """測試缺少 setting row 時仍可正確寫入匯出路徑"""
+        with patch('grade_tui.console.get_db', return_value=temp_db):
+            system = ConsoleGradeSystem()
+            temp_db.execute("DELETE FROM settings WHERE key = 'excel_export_path'")
+
+            target_path = tmp_path / "custom_export.xlsx"
+            inputs = iter([str(target_path)])
+            monkeypatch.setattr('builtins.input', lambda _: next(inputs))
+
+            system._set_excel_export_path()
+
+            row = temp_db.fetchone(
+                "SELECT value FROM settings WHERE key = 'excel_export_path'"
+            )
+            assert row is not None
+            assert row["value"] == str(target_path.resolve())
+
+    def test_sync_grades_to_excel_uses_saved_path_after_setting(
+        self,
+        temp_db,
+        monkeypatch,
+        tmp_path,
+        capsys
+    ):
+        """測試設定匯出路徑後，option 7 不會再顯示尚未設定"""
+        with patch('grade_tui.console.get_db', return_value=temp_db):
+            system = ConsoleGradeSystem()
+            temp_db.execute("DELETE FROM settings WHERE key = 'excel_export_path'")
+
+            saved_path = tmp_path / "saved_export.xlsx"
+            inputs = iter([str(saved_path)])
+            monkeypatch.setattr('builtins.input', lambda _: next(inputs))
+            system._set_excel_export_path()
+
+            create_excel_mock = Mock(
+                return_value={
+                    "exported_count": 1,
+                    "dates_count": 0,
+                    "assignments_count": 0,
+                    "excel_path": saved_path.resolve(),
+                }
+            )
+            monkeypatch.setattr(system.excel_service, "create_grade_excel", create_excel_mock)
+
+            sync_inputs = iter(["", "y"])
+            monkeypatch.setattr('builtins.input', lambda _: next(sync_inputs))
+            system._sync_grades_to_excel()
+
+            captured = capsys.readouterr()
+            assert "尚未設定匯出路徑" not in captured.out
+            assert str(saved_path.resolve()) in captured.out
+            create_excel_mock.assert_called_once_with(
+                class_id=1,
+                excel_path=saved_path.resolve()
+            )
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
