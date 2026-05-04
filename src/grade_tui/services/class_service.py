@@ -42,7 +42,9 @@ class ClassService:
         self,
         class_id: int,
         semester_start_date: Optional[date] = None,
-        total_weeks: Optional[int] = None
+        total_weeks: Optional[int] = None,
+        midterm_max_score: Optional[float] = None,
+        final_max_score: Optional[float] = None
     ) -> Class:
         """
         更新學期設定
@@ -51,6 +53,8 @@ class ClassService:
             class_id: 班級 ID
             semester_start_date: 學期開始日期
             total_weeks: 總週數（16 或 18）
+            midterm_max_score: 期中考滿分
+            final_max_score: 期末考滿分
 
         Returns:
             更新後的班級物件
@@ -71,6 +75,14 @@ class ClassService:
             updates.append("total_weeks = ?")
             params.append(total_weeks)
 
+        if midterm_max_score is not None:
+            updates.append("midterm_max_score = ?")
+            params.append(self._validate_exam_max_score("期中考", midterm_max_score))
+
+        if final_max_score is not None:
+            updates.append("final_max_score = ?")
+            params.append(self._validate_exam_max_score("期末考", final_max_score))
+
         if not updates:
             raise ValueError("至少需要更新一個欄位")
 
@@ -83,9 +95,24 @@ class ClassService:
             WHERE id = ?
         """
 
-        cursor = self.db.execute(sql, tuple(params))
-        if cursor.rowcount == 0:
-            raise ValueError(f"Class {class_id} does not exist")
+        with self.db.transaction():
+            cursor = self.db.execute(sql, tuple(params))
+            if cursor.rowcount == 0:
+                raise ValueError(f"Class {class_id} does not exist")
+
+            if midterm_max_score is not None:
+                self._sync_latest_exam_max_score(
+                    class_id,
+                    "midterm",
+                    self._validate_exam_max_score("期中考", midterm_max_score)
+                )
+
+            if final_max_score is not None:
+                self._sync_latest_exam_max_score(
+                    class_id,
+                    "final",
+                    self._validate_exam_max_score("期末考", final_max_score)
+                )
 
         # 取得更新後的記錄
         updated_class = self.get_class(class_id)
@@ -104,7 +131,36 @@ class ClassService:
             description=row["description"],
             semester_start_date=date.fromisoformat(row["semester_start_date"]) if row["semester_start_date"] else None,
             total_weeks=row["total_weeks"] or 16,
+            midterm_max_score=float(row["midterm_max_score"]) if row["midterm_max_score"] is not None else 100.0,
+            final_max_score=float(row["final_max_score"]) if row["final_max_score"] is not None else 100.0,
             created_by=row["created_by"],
             created_at=datetime.fromisoformat(row["created_at"]),
             updated_at=datetime.fromisoformat(row["updated_at"])
+        )
+
+    def _validate_exam_max_score(self, exam_name: str, max_score: float) -> float:
+        """驗證考試滿分設定。"""
+        score = float(max_score)
+        if score <= 0:
+            raise ValueError(f"{exam_name}滿分必須大於 0")
+        return score
+
+    def _sync_latest_exam_max_score(self, class_id: int, exam_type: str, max_score: float) -> None:
+        """同步更新該班最新一筆同類型考試的滿分。"""
+        latest_exam = self.db.fetchone(
+            """
+            SELECT id
+            FROM exams
+            WHERE class_id = ? AND exam_type = ?
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+            """,
+            (class_id, exam_type)
+        )
+        if not latest_exam:
+            return
+
+        self.db.execute(
+            "UPDATE exams SET max_score = ? WHERE id = ?",
+            (max_score, latest_exam["id"])
         )

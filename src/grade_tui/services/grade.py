@@ -13,8 +13,8 @@ from ..database.models import (
     ExamScore,
     GradeWeight,
     StudentGradeSummary,
+    StudentExamResult,
     Student,
-    Class,
     AttendanceRecord
 )
 
@@ -490,7 +490,7 @@ class GradeService:
         class_id: int,
         name: str,
         exam_type: str,
-        max_score: float = 100.0,
+        max_score: Optional[float] = None,
         exam_date: Optional[date] = None,
         description: Optional[str] = None
     ) -> Exam:
@@ -508,6 +508,14 @@ class GradeService:
         Returns:
             考試物件
         """
+        self._ensure_class_exists(class_id)
+        exam_type = self._validate_exam_type(exam_type)
+        resolved_max_score = (
+            self.get_default_exam_max_score(class_id, exam_type)
+            if max_score is None
+            else self._validate_max_score(max_score)
+        )
+
         existing_exam = self.db.fetchone(
             """
             SELECT id
@@ -530,7 +538,7 @@ class GradeService:
         exam_date_str = exam_date.isoformat() if exam_date else None
         cursor = self.db.execute(
             sql,
-            (class_id, name, exam_type, max_score, exam_date_str, description)
+            (class_id, name, exam_type, resolved_max_score, exam_date_str, description)
         )
 
         row = self.db.fetchone(
@@ -562,13 +570,17 @@ class GradeService:
             考試成績物件
         """
         exam = self.db.fetchone(
-            "SELECT class_id FROM exams WHERE id = ?",
+            "SELECT class_id, max_score FROM exams WHERE id = ?",
             (exam_id,)
         )
         if not exam:
             raise ValueError(f"Exam {exam_id} does not exist")
 
         self._ensure_student_enrolled(exam["class_id"], student_id)
+        validated_score = float(score)
+        max_score = float(exam["max_score"])
+        if validated_score < 0 or validated_score > max_score:
+            raise ValueError(f"Score must be between 0 and {max_score}")
 
         sql = """
             INSERT INTO exam_scores
@@ -580,7 +592,7 @@ class GradeService:
                 recorded_by = excluded.recorded_by,
                 updated_at = CURRENT_TIMESTAMP
         """
-        self.db.execute(sql, (exam_id, student_id, score, note, recorded_by))
+        self.db.execute(sql, (exam_id, student_id, validated_score, note, recorded_by))
 
         # 取得記錄
         row = self.db.fetchone(
@@ -610,8 +622,24 @@ class GradeService:
         Returns:
             考試分數或 None（如果找不到）
         """
+        result = self.get_student_exam_result(class_id, student_id, exam_type)
+        return result.score if result else None
+
+    def get_student_exam_result(
+        self,
+        class_id: int,
+        student_id: int,
+        exam_type: str
+    ) -> Optional[StudentExamResult]:
+        """取得學生的考試成績與對應滿分資訊。"""
+        exam_type = self._validate_exam_type(exam_type)
         sql = """
-            SELECT es.score
+            SELECT
+                e.id AS exam_id,
+                e.name,
+                e.exam_type,
+                e.max_score,
+                es.score
             FROM exam_scores es
             INNER JOIN exams e ON es.exam_id = e.id
             WHERE e.class_id = ? AND e.exam_type = ? AND es.student_id = ?
@@ -619,7 +647,49 @@ class GradeService:
             LIMIT 1
         """
         row = self.db.fetchone(sql, (class_id, exam_type, student_id))
-        return float(row["score"]) if row else None
+        if not row:
+            return None
+
+        return StudentExamResult(
+            exam_id=row["exam_id"],
+            name=row["name"],
+            exam_type=row["exam_type"],
+            score=float(row["score"]),
+            max_score=float(row["max_score"]),
+        )
+
+    def get_latest_exam(self, class_id: int, exam_type: str) -> Optional[Exam]:
+        """取得班級最新一筆同類型考試。"""
+        exam_type = self._validate_exam_type(exam_type)
+        row = self.db.fetchone(
+            """
+            SELECT *
+            FROM exams
+            WHERE class_id = ? AND exam_type = ?
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+            """,
+            (class_id, exam_type)
+        )
+        return self._row_to_exam(row) if row else None
+
+    def get_default_exam_max_score(self, class_id: int, exam_type: str) -> float:
+        """取得班級預設的考試滿分。"""
+        exam_type = self._validate_exam_type(exam_type)
+        row = self.db.fetchone(
+            """
+            SELECT midterm_max_score, final_max_score
+            FROM classes
+            WHERE id = ?
+            """,
+            (class_id,)
+        )
+        if not row:
+            raise ValueError(f"Class {class_id} does not exist")
+
+        if exam_type == "midterm":
+            return float(row["midterm_max_score"] or 100.0)
+        return float(row["final_max_score"] or 100.0)
 
     # ========== 權重設定 ==========
 
@@ -776,6 +846,19 @@ class GradeService:
         )
         if not enrollment:
             raise ValueError(f"Student {student_id} is not enrolled in class {class_id}")
+
+    def _validate_exam_type(self, exam_type: str) -> str:
+        """驗證考試類型。"""
+        if exam_type not in {"midterm", "final"}:
+            raise ValueError(f"Invalid exam_type: {exam_type}")
+        return exam_type
+
+    def _validate_max_score(self, max_score: float) -> float:
+        """驗證滿分設定。"""
+        score = float(max_score)
+        if score <= 0:
+            raise ValueError("max_score must be greater than 0")
+        return score
 
     # ========== 出缺席記錄 ==========
 

@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS classes (
     description TEXT,
     semester_start_date DATE,
     total_weeks INTEGER DEFAULT 16 CHECK(total_weeks IN (16, 18)),
+    midterm_max_score REAL NOT NULL DEFAULT 100 CHECK(midterm_max_score > 0),
+    final_max_score REAL NOT NULL DEFAULT 100 CHECK(final_max_score > 0),
     created_by INTEGER NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

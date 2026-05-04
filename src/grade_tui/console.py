@@ -482,14 +482,7 @@ class ConsoleGradeSystem:
         print("="*50)
 
         # 查詢是否已有此類型的考試
-        sql = """
-            SELECT id, name, max_score, exam_date
-            FROM exams
-            WHERE class_id = ? AND exam_type = ?
-            ORDER BY created_at DESC
-            LIMIT 1
-        """
-        exam = self.db.fetchone(sql, (self.current_class_id, exam_type))
+        exam = self.grade_service.get_latest_exam(self.current_class_id, exam_type)
 
         if not exam:
             print(f"\n尚未建立{exam_name}")
@@ -499,9 +492,9 @@ class ConsoleGradeSystem:
             self._create_exam(exam_type)
             return
 
-        print(f"\n考試: {exam['name']} (滿分: {exam['max_score']})")
-        if exam['exam_date']:
-            print(f"日期: {exam['exam_date']}")
+        print(f"\n考試: {exam.name} (滿分: {exam.max_score:g})")
+        if exam.exam_date:
+            print(f"日期: {exam.exam_date}")
 
         print("\n輸入學號和分數（按 Enter 返回）\n")
 
@@ -524,8 +517,8 @@ class ConsoleGradeSystem:
 
             try:
                 score = float(score_input)
-                if score < 0 or score > exam['max_score']:
-                    print(f"✗ 分數必須在 0 到 {exam['max_score']} 之間\n")
+                if score < 0 or score > exam.max_score:
+                    print(f"✗ 分數必須在 0 到 {exam.max_score:g} 之間\n")
                     continue
             except ValueError:
                 print("✗ 無效的分數\n")
@@ -537,13 +530,13 @@ class ConsoleGradeSystem:
             # 記錄分數
             try:
                 self.grade_service.record_exam_score(
-                    exam_id=exam['id'],
+                    exam_id=exam.id,
                     student_id=student.id,
                     score=score,
                     recorded_by=self.current_user_id,
                     note=note
                 )
-                print(f"✓ {student.name} 的考試成績已記錄: {score}/{exam['max_score']}\n")
+                print(f"✓ {student.name} 的考試成績已記錄: {score}/{exam.max_score:g}\n")
             except Exception as e:
                 print(f"✗ 記錄失敗: {e}\n")
 
@@ -554,8 +547,20 @@ class ConsoleGradeSystem:
 
         name = input(f"考試名稱 (預設 {exam_name}): ").strip() or exam_name
 
-        max_score_input = input("滿分 (預設 100): ").strip()
-        max_score = float(max_score_input) if max_score_input else 100.0
+        default_max_score = self.grade_service.get_default_exam_max_score(
+            self.current_class_id,
+            exam_type
+        )
+        max_score_input = input(f"滿分 (預設 {default_max_score:g}): ").strip()
+        try:
+            max_score = float(max_score_input) if max_score_input else default_max_score
+        except ValueError:
+            print("無效的滿分")
+            return
+
+        if max_score <= 0:
+            print("滿分必須大於 0")
+            return
 
         exam_date_input = input("考試日期 (YYYY-MM-DD, 可略過): ").strip()
         exam_date = None
@@ -618,32 +623,24 @@ class ConsoleGradeSystem:
             print("作業平均: 尚無資料")
 
         # 期中考
-        midterm_sql = """
-            SELECT e.name, es.score, e.max_score
-            FROM exam_scores es
-            INNER JOIN exams e ON es.exam_id = e.id
-            WHERE e.class_id = ? AND e.exam_type = 'midterm' AND es.student_id = ?
-            ORDER BY e.created_at DESC, e.id DESC, es.updated_at DESC, es.id DESC
-            LIMIT 1
-        """
-        midterm = self.db.fetchone(midterm_sql, (self.current_class_id, student.id))
+        midterm = self.grade_service.get_student_exam_result(
+            self.current_class_id,
+            student.id,
+            "midterm"
+        )
         if midterm:
-            print(f"期中考: {midterm['score']}/{midterm['max_score']}")
+            print(f"期中考: {midterm.score}/{midterm.max_score:g}")
         else:
             print("期中考: 尚無資料")
 
         # 期末考
-        final_sql = """
-            SELECT e.name, es.score, e.max_score
-            FROM exam_scores es
-            INNER JOIN exams e ON es.exam_id = e.id
-            WHERE e.class_id = ? AND e.exam_type = 'final' AND es.student_id = ?
-            ORDER BY e.created_at DESC, e.id DESC, es.updated_at DESC, es.id DESC
-            LIMIT 1
-        """
-        final = self.db.fetchone(final_sql, (self.current_class_id, student.id))
+        final = self.grade_service.get_student_exam_result(
+            self.current_class_id,
+            student.id,
+            "final"
+        )
         if final:
-            print(f"期末考: {final['score']}/{final['max_score']}")
+            print(f"期末考: {final.score}/{final.max_score:g}")
         else:
             print("期末考: 尚無資料")
 
@@ -806,6 +803,8 @@ class ConsoleGradeSystem:
             print("  學期開始日期: 尚未設定")
 
         print(f"  總週數: {class_info.total_weeks} 週")
+        print(f"  期中考滿分: {class_info.midterm_max_score:g}")
+        print(f"  期末考滿分: {class_info.final_max_score:g}")
 
         # 顯示 Excel 匯出路徑設定
         setting_row = self.db.fetchone(
@@ -816,7 +815,9 @@ class ConsoleGradeSystem:
 
         print("\n1. 設定學期開始日期")
         print("2. 設定總週數 (16/18)")
-        print("3. 設定 Excel 匯出路徑")
+        print("3. 設定期中考滿分")
+        print("4. 設定期末考滿分")
+        print("5. 設定 Excel 匯出路徑")
         print("0. 返回")
 
         choice = input("\n請選擇: ").strip()
@@ -828,6 +829,10 @@ class ConsoleGradeSystem:
         elif choice == "2":
             self._set_total_weeks()
         elif choice == "3":
+            self._set_exam_max_score("midterm")
+        elif choice == "4":
+            self._set_exam_max_score("final")
+        elif choice == "5":
             self._set_excel_export_path()
         else:
             print("無效的選擇")
@@ -867,6 +872,45 @@ class ConsoleGradeSystem:
                 total_weeks=total_weeks
             )
             print(f"✓ 總週數已設定為: {total_weeks} 週")
+        except ValueError as e:
+            print(f"✗ 設定失敗: {e}")
+        except Exception as e:
+            print(f"✗ 設定失敗: {e}")
+
+    def _set_exam_max_score(self, exam_type: str):
+        """設定期中考/期末考滿分。"""
+        exam_name = "期中考" if exam_type == "midterm" else "期末考"
+        class_info = self.class_service.get_class(self.current_class_id)
+        if not class_info:
+            print("無法取得班級資訊")
+            return
+
+        current_max_score = (
+            class_info.midterm_max_score
+            if exam_type == "midterm"
+            else class_info.final_max_score
+        )
+        score_input = input(f"\n{exam_name}滿分 (目前 {current_max_score:g}): ").strip()
+
+        if not score_input:
+            print("取消設定")
+            return
+
+        try:
+            max_score = float(score_input)
+            if exam_type == "midterm":
+                updated = self.class_service.update_semester_config(
+                    class_id=self.current_class_id,
+                    midterm_max_score=max_score
+                )
+                saved_score = updated.midterm_max_score
+            else:
+                updated = self.class_service.update_semester_config(
+                    class_id=self.current_class_id,
+                    final_max_score=max_score
+                )
+                saved_score = updated.final_max_score
+            print(f"✓ {exam_name}滿分已設定為: {saved_score:g}")
         except ValueError as e:
             print(f"✗ 設定失敗: {e}")
         except Exception as e:
@@ -945,7 +989,7 @@ class ConsoleGradeSystem:
         if not default_path:
             default_path = str(Path.cwd() / "grades_export.xlsx")
             print(f"\n提示: 尚未設定匯出路徑，將使用預設路徑")
-            print(f"（可至「9. 學期設定 > 3. 設定 Excel 匯出路徑」設定）")
+            print(f"（可至「9. 學期設定 > 5. 設定 Excel 匯出路徑」設定）")
 
         # 讓使用者確認或修改路徑
         excel_path_str = input(

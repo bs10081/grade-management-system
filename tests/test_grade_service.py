@@ -195,6 +195,26 @@ def test_create_exam(grade_service):
     assert exam.max_score == 100.0
 
 
+def test_create_exam_uses_class_default_max_score(grade_service, db):
+    """測試建立考試時可帶入班級預設滿分"""
+    db.execute(
+        """
+        UPDATE classes
+        SET midterm_max_score = ?, final_max_score = ?
+        WHERE id = ?
+        """,
+        (120.0, 110.0, 1)
+    )
+
+    exam = grade_service.create_exam(
+        class_id=1,
+        name="期中考",
+        exam_type="midterm",
+    )
+
+    assert exam.max_score == 120.0
+
+
 def test_create_exam_rejects_duplicate_exam_type(grade_service):
     """測試同班同類型考試不可重複建立"""
     grade_service.create_exam(1, "期中考", "midterm", 100.0)
@@ -221,6 +241,14 @@ def test_record_exam_score(grade_service):
     assert score.student_id == 1
     assert score.score == 88.0
     assert score.note == "表現良好"
+
+
+def test_record_exam_score_rejects_score_above_exam_max(grade_service):
+    """測試考試分數不可超過考試滿分"""
+    exam = grade_service.create_exam(1, "期中考", "midterm", 120.0)
+
+    with pytest.raises(ValueError, match="Score must be between 0 and 120.0"):
+        grade_service.record_exam_score(exam.id, 1, 121.0, 1)
 
 
 def test_record_exam_score_requires_exam(grade_service):
@@ -259,6 +287,19 @@ def test_get_student_exam_score(grade_service):
     # 查詢期末考成績
     final_score = grade_service.get_student_exam_score(1, 1, "final")
     assert final_score == 90.0
+
+
+def test_get_student_exam_result_returns_score_and_max_score(grade_service):
+    """測試取得考試成績時會帶回滿分資訊"""
+    exam = grade_service.create_exam(1, "期中考", "midterm", 120.0)
+    grade_service.record_exam_score(exam.id, 1, 101.0, 1)
+
+    result = grade_service.get_student_exam_result(1, 1, "midterm")
+
+    assert result is not None
+    assert result.score == 101.0
+    assert result.max_score == 120.0
+    assert round(result.percentage_score(), 2) == 84.17
 
 
 def test_get_student_exam_score_not_found(grade_service):

@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 
 from ..database.connection import DatabaseConnection, get_db
-from ..database.models import Student, Class, User
+from ..database.models import Student, Class, User, StudentExamResult
 from .student import StudentService
 from .grade import GradeService
 
@@ -146,6 +146,38 @@ class ExcelService:
 
         return backup_path
 
+    def _calculate_semester_score(
+        self,
+        weights: dict[str, float],
+        interaction_score: float,
+        assignment_avg: Optional[float],
+        midterm_result: Optional[StudentExamResult],
+        final_result: Optional[StudentExamResult]
+    ) -> float:
+        """以百分制計算學期總成績。"""
+        total_score = 0.0
+        total_weight = 0.0
+
+        if weights.get("interaction"):
+            total_score += interaction_score * weights["interaction"]
+            total_weight += weights["interaction"]
+
+        if weights.get("assignment") and assignment_avg is not None:
+            total_score += assignment_avg * weights["assignment"]
+            total_weight += weights["assignment"]
+
+        if weights.get("midterm") and midterm_result is not None:
+            total_score += midterm_result.percentage_score() * weights["midterm"]
+            total_weight += weights["midterm"]
+
+        if weights.get("final") and final_result is not None:
+            total_score += final_result.percentage_score() * weights["final"]
+            total_weight += weights["final"]
+
+        if total_weight == 0:
+            return 0.0
+        return total_score / total_weight
+
     def export_to_excel(
         self,
         excel_path: Path,
@@ -211,10 +243,10 @@ class ExcelService:
                 interaction_score = self.grade_service.get_student_interaction_score(
                     class_id, student.id
                 )
-                midterm_score = self.grade_service.get_student_exam_score(
+                midterm_result = self.grade_service.get_student_exam_result(
                     class_id, student.id, "midterm"
                 )
-                final_score = self.grade_service.get_student_exam_score(
+                final_result = self.grade_service.get_student_exam_result(
                     class_id, student.id, "final"
                 )
                 assignment_avg = self.grade_service.get_student_assignment_average(
@@ -224,37 +256,20 @@ class ExcelService:
                 # 寫入 Excel
                 sheet.cell(row_idx, self.COL_INTERACTION, interaction_score)
 
-                if midterm_score is not None:
-                    sheet.cell(row_idx, self.COL_MIDTERM, midterm_score)
+                if midterm_result is not None:
+                    sheet.cell(row_idx, self.COL_MIDTERM, midterm_result.score)
 
-                if final_score is not None:
-                    sheet.cell(row_idx, self.COL_FINAL, final_score)
+                if final_result is not None:
+                    sheet.cell(row_idx, self.COL_FINAL, final_result.score)
 
                 # 計算學期總成績（根據實際存在的成績項目調整權重）
-                total_score = 0.0
-                total_weight = 0.0
-
-                if weights.get("interaction"):
-                    total_score += interaction_score * weights["interaction"]
-                    total_weight += weights["interaction"]
-
-                if weights.get("midterm") and midterm_score is not None:
-                    total_score += midterm_score * weights["midterm"]
-                    total_weight += weights["midterm"]
-
-                if weights.get("final") and final_score is not None:
-                    total_score += final_score * weights["final"]
-                    total_weight += weights["final"]
-
-                if weights.get("assignment") and assignment_avg is not None:
-                    total_score += assignment_avg * weights["assignment"]
-                    total_weight += weights["assignment"]
-
-                # 根據實際權重總和計算
-                if total_weight > 0:
-                    total_score = total_score / total_weight
-                else:
-                    total_score = 0.0
+                total_score = self._calculate_semester_score(
+                    weights=weights,
+                    interaction_score=interaction_score,
+                    assignment_avg=assignment_avg,
+                    midterm_result=midterm_result,
+                    final_result=final_result,
+                )
 
                 sheet.cell(row_idx, self.COL_TOTAL, total_score)
 
@@ -344,35 +359,21 @@ class ExcelService:
                     class_id, student.id
                 )
                 # 期中考
-                midterm_score = self.grade_service.get_student_exam_score(
+                midterm_result = self.grade_service.get_student_exam_result(
                     class_id, student.id, "midterm"
                 )
                 # 期末考
-                final_score = self.grade_service.get_student_exam_score(
+                final_result = self.grade_service.get_student_exam_result(
                     class_id, student.id, "final"
                 )
 
-                # 學期總成績（根據權重計算）
-                total_score = 0.0
-                total_weight = 0.0
-
-                if weights.get("interaction"):
-                    total_score += interaction_total * weights["interaction"]
-                    total_weight += weights["interaction"]
-
-                if weights.get("assignment") and assignment_avg is not None:
-                    total_score += assignment_avg * weights["assignment"]
-                    total_weight += weights["assignment"]
-
-                if weights.get("midterm") and midterm_score is not None:
-                    total_score += midterm_score * weights["midterm"]
-                    total_weight += weights["midterm"]
-
-                if weights.get("final") and final_score is not None:
-                    total_score += final_score * weights["final"]
-                    total_weight += weights["final"]
-
-                semester_score = total_score / total_weight if total_weight > 0 else 0.0
+                semester_score = self._calculate_semester_score(
+                    weights=weights,
+                    interaction_score=interaction_total,
+                    assignment_avg=assignment_avg,
+                    midterm_result=midterm_result,
+                    final_result=final_result,
+                )
 
                 # 寫入資料
                 sheet_overview.cell(row_idx, 1, student.student_id)
@@ -381,10 +382,10 @@ class ExcelService:
                 sheet_overview.cell(row_idx, 4, round(interaction_total, 2))
                 if assignment_avg is not None:
                     sheet_overview.cell(row_idx, 5, round(assignment_avg, 2))
-                if midterm_score is not None:
-                    sheet_overview.cell(row_idx, 6, round(midterm_score, 2))
-                if final_score is not None:
-                    sheet_overview.cell(row_idx, 7, round(final_score, 2))
+                if midterm_result is not None:
+                    sheet_overview.cell(row_idx, 6, round(midterm_result.score, 2))
+                if final_result is not None:
+                    sheet_overview.cell(row_idx, 7, round(final_result.score, 2))
                 sheet_overview.cell(row_idx, 8, round(semester_score, 2))
 
             # === Sheet 2: 平時成績 ===
@@ -487,17 +488,17 @@ class ExcelService:
                 sheet_exams.cell(row_idx, 2, student.department)
                 sheet_exams.cell(row_idx, 3, student.name)
 
-                midterm_score = self.grade_service.get_student_exam_score(
+                midterm_result = self.grade_service.get_student_exam_result(
                     class_id, student.id, "midterm"
                 )
-                if midterm_score is not None:
-                    sheet_exams.cell(row_idx, 4, round(midterm_score, 2))
+                if midterm_result is not None:
+                    sheet_exams.cell(row_idx, 4, round(midterm_result.score, 2))
 
-                final_score = self.grade_service.get_student_exam_score(
+                final_result = self.grade_service.get_student_exam_result(
                     class_id, student.id, "final"
                 )
-                if final_score is not None:
-                    sheet_exams.cell(row_idx, 5, round(final_score, 2))
+                if final_result is not None:
+                    sheet_exams.cell(row_idx, 5, round(final_result.score, 2))
 
             # 儲存檔案
             workbook.save(excel_path)
@@ -569,6 +570,8 @@ def initialize_default_data(db: Optional[DatabaseConnection] = None) -> tuple[Us
             description=existing_class["description"],
             semester_start_date=date.fromisoformat(existing_class["semester_start_date"]) if existing_class["semester_start_date"] else None,
             total_weeks=existing_class["total_weeks"] or 16,
+            midterm_max_score=float(existing_class["midterm_max_score"]) if existing_class["midterm_max_score"] is not None else 100.0,
+            final_max_score=float(existing_class["final_max_score"]) if existing_class["final_max_score"] is not None else 100.0,
             created_by=existing_class["created_by"],
             created_at=datetime.fromisoformat(existing_class["created_at"]),
             updated_at=datetime.fromisoformat(existing_class["updated_at"])
@@ -590,6 +593,8 @@ def initialize_default_data(db: Optional[DatabaseConnection] = None) -> tuple[Us
             description=class_row["description"],
             semester_start_date=date.fromisoformat(class_row["semester_start_date"]) if class_row["semester_start_date"] else None,
             total_weeks=class_row["total_weeks"] or 16,
+            midterm_max_score=float(class_row["midterm_max_score"]) if class_row["midterm_max_score"] is not None else 100.0,
+            final_max_score=float(class_row["final_max_score"]) if class_row["final_max_score"] is not None else 100.0,
             created_by=class_row["created_by"],
             created_at=datetime.fromisoformat(class_row["created_at"]),
             updated_at=datetime.fromisoformat(class_row["updated_at"])

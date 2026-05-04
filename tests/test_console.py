@@ -391,6 +391,37 @@ class TestConsoleGradeSystem:
             assert row is not None
             assert float(row['score']) == 88.0
 
+    def test_exam_mode_accepts_score_with_updated_max_score(self, temp_db, monkeypatch):
+        """測試期中考滿分調整後可接受 120 分制成績"""
+        with patch('grade_tui.console.get_db', return_value=temp_db):
+            system = ConsoleGradeSystem()
+            system.class_service.update_semester_config(
+                class_id=1,
+                midterm_max_score=120.0
+            )
+            exam = system.grade_service.create_exam(
+                class_id=1,
+                name="期中考",
+                exam_type="midterm",
+            )
+
+            inputs = iter([
+                "113213002",
+                "101",
+                "",
+                ""
+            ])
+            monkeypatch.setattr('builtins.input', lambda _: next(inputs))
+
+            system._exam_mode("midterm")
+
+            row = temp_db.fetchone(
+                "SELECT score FROM exam_scores WHERE exam_id = ? AND student_id = ?",
+                (exam.id, 1)
+            )
+            assert row is not None
+            assert float(row["score"]) == 101.0
+
     def test_exam_mode_no_exam(self, temp_db, monkeypatch, capsys):
         """測試考試模式 - 無考試時"""
         with patch('grade_tui.console.get_db', return_value=temp_db):
@@ -426,6 +457,32 @@ class TestConsoleGradeSystem:
             row = temp_db.fetchone(sql, ("期中考試",))
             assert row is not None
             assert row['exam_type'] == "midterm"
+
+    def test_create_exam_uses_class_default_max_score(self, temp_db, monkeypatch):
+        """測試建立考試時會帶入班級預設滿分"""
+        with patch('grade_tui.console.get_db', return_value=temp_db):
+            system = ConsoleGradeSystem()
+            system.class_service.update_semester_config(
+                class_id=1,
+                midterm_max_score=120.0
+            )
+
+            inputs = iter([
+                "",             # 考試名稱（使用預設）
+                "",             # 滿分（使用班級預設）
+                "",             # 考試日期
+                ""              # 說明
+            ])
+            monkeypatch.setattr('builtins.input', lambda _: next(inputs))
+
+            system._create_exam("midterm")
+
+            row = temp_db.fetchone(
+                "SELECT max_score FROM exams WHERE exam_type = ?",
+                ("midterm",)
+            )
+            assert row is not None
+            assert float(row["max_score"]) == 120.0
 
     def test_query_student_grade_not_found(self, temp_db, monkeypatch, capsys):
         """測試查詢學生成績 - 學生不存在"""
@@ -799,6 +856,37 @@ class TestConsoleGradeSystem:
                 class_id=1,
                 excel_path=saved_path.resolve()
             )
+
+    def test_set_exam_max_score_updates_class_and_latest_exam(self, temp_db, monkeypatch):
+        """測試設定考試滿分時會同步更新班級與最新考試"""
+        with patch('grade_tui.console.get_db', return_value=temp_db):
+            system = ConsoleGradeSystem()
+            system.grade_service.create_exam(
+                class_id=1,
+                name="期中考",
+                exam_type="midterm",
+                max_score=100.0
+            )
+
+            inputs = iter(["120"])
+            monkeypatch.setattr('builtins.input', lambda _: next(inputs))
+
+            system._set_exam_max_score("midterm")
+
+            class_row = temp_db.fetchone(
+                "SELECT midterm_max_score FROM classes WHERE id = 1"
+            )
+            exam_row = temp_db.fetchone(
+                """
+                SELECT max_score
+                FROM exams
+                WHERE class_id = 1 AND exam_type = 'midterm'
+                ORDER BY created_at DESC, id DESC
+                LIMIT 1
+                """
+            )
+            assert float(class_row["midterm_max_score"]) == 120.0
+            assert float(exam_row["max_score"]) == 120.0
 
 
 if __name__ == "__main__":

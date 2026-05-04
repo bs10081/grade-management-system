@@ -159,6 +159,7 @@ class DatabaseConnection:
         return (
             ("001_add_semester_config", self._apply_migration_001_add_semester_config),
             ("002_add_groups", self._apply_migration_002_add_groups),
+            ("003_add_exam_max_scores", self._apply_migration_003_add_exam_max_scores),
         )
 
     def _apply_migration_001_add_semester_config(self) -> None:
@@ -268,6 +269,57 @@ class DatabaseConnection:
 
         if not self._index_exists("idx_group_members_student"):
             self.execute("CREATE INDEX idx_group_members_student ON group_members(student_id)")
+
+    def _apply_migration_003_add_exam_max_scores(self) -> None:
+        """補上班級層級的期中/期末滿分設定並從既有考試回填。"""
+        if not self._column_exists("classes", "midterm_max_score"):
+            self.execute(
+                """
+                ALTER TABLE classes
+                ADD COLUMN midterm_max_score REAL NOT NULL DEFAULT 100
+                CHECK(midterm_max_score > 0)
+                """
+            )
+
+        if not self._column_exists("classes", "final_max_score"):
+            self.execute(
+                """
+                ALTER TABLE classes
+                ADD COLUMN final_max_score REAL NOT NULL DEFAULT 100
+                CHECK(final_max_score > 0)
+                """
+            )
+
+        self.execute(
+            """
+            UPDATE classes
+            SET midterm_max_score = COALESCE(
+                (
+                    SELECT e.max_score
+                    FROM exams e
+                    WHERE e.class_id = classes.id AND e.exam_type = 'midterm'
+                    ORDER BY e.created_at DESC, e.id DESC
+                    LIMIT 1
+                ),
+                midterm_max_score
+            )
+            """
+        )
+        self.execute(
+            """
+            UPDATE classes
+            SET final_max_score = COALESCE(
+                (
+                    SELECT e.max_score
+                    FROM exams e
+                    WHERE e.class_id = classes.id AND e.exam_type = 'final'
+                    ORDER BY e.created_at DESC, e.id DESC
+                    LIMIT 1
+                ),
+                final_max_score
+            )
+            """
+        )
 
     def _is_migration_applied(self, version: str) -> bool:
         """檢查 migration 是否已被記錄。"""

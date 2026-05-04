@@ -27,6 +27,8 @@ class Class:
     description: Optional[str]
     semester_start_date: Optional[date]
     total_weeks: int
+    midterm_max_score: float
+    final_max_score: float
     created_by: int
     created_at: datetime
     updated_at: datetime
@@ -131,6 +133,22 @@ class ExamScore:
 
 
 @dataclass(frozen=True)
+class StudentExamResult:
+    """學生考試成績與對應考試資訊"""
+    exam_id: int
+    name: str
+    exam_type: str
+    score: float
+    max_score: float
+
+    def percentage_score(self) -> float:
+        """將原始分數換算為百分制分數。"""
+        if self.max_score <= 0:
+            return 0.0
+        return self.score / self.max_score * 100
+
+
+@dataclass(frozen=True)
 class AttendanceRecord:
     """出缺席記錄"""
     id: int
@@ -168,7 +186,12 @@ class StudentGradeSummary:
     final_score: Optional[float]        # 期末考
     total_score: Optional[float]        # 總成績（加權後）
 
-    def with_total(self, weights: dict[str, float]) -> "StudentGradeSummary":
+    def with_total(
+        self,
+        weights: dict[str, float],
+        midterm_max_score: float = 100.0,
+        final_max_score: float = 100.0
+    ) -> "StudentGradeSummary":
         """
         計算總成績
 
@@ -190,11 +213,19 @@ class StudentGradeSummary:
             total_weight += weights.get("assignment", 0)
 
         if self.midterm_score is not None:
-            total += self.midterm_score * weights.get("midterm", 0) / 100
+            normalized_midterm = (
+                self.midterm_score / midterm_max_score * 100
+                if midterm_max_score > 0 else 0.0
+            )
+            total += normalized_midterm * weights.get("midterm", 0) / 100
             total_weight += weights.get("midterm", 0)
 
         if self.final_score is not None:
-            total += self.final_score * weights.get("final", 0) / 100
+            normalized_final = (
+                self.final_score / final_max_score * 100
+                if final_max_score > 0 else 0.0
+            )
+            total += normalized_final * weights.get("final", 0) / 100
             total_weight += weights.get("final", 0)
 
         # 如果有任何成績，計算總分

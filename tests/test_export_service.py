@@ -175,6 +175,45 @@ def test_export_to_excel_with_grades(excel_service, db, temp_excel):
     result["backup_path"].unlink()
 
 
+def test_export_to_excel_normalizes_exam_scores_for_semester_total(
+    excel_service,
+    db,
+    temp_excel
+):
+    """測試同步到既有 Excel 時，考試成績會先換算百分制再計入學期總成績"""
+    from grade_tui.services.grade import GradeService
+
+    grade_service = GradeService(db)
+    grade_service.set_grade_weight(1, "interaction", 10.0)
+    grade_service.set_grade_weight(1, "assignment", 0.0)
+    grade_service.set_grade_weight(1, "midterm", 30.0)
+    grade_service.set_grade_weight(1, "final", 30.0)
+
+    grade_service.add_daily_interaction(1, 1, 8.0, 1)
+    midterm = grade_service.create_exam(1, "期中考", "midterm", 120.0)
+    grade_service.record_exam_score(midterm.id, 1, 101.0, 1)
+    final = grade_service.create_exam(1, "期末考", "final", 100.0)
+    grade_service.record_exam_score(final.id, 1, 90.0, 1)
+
+    result = excel_service.export_to_excel(temp_excel, 1)
+
+    workbook = openpyxl.load_workbook(temp_excel)
+    sheet = workbook.active
+
+    assert sheet.cell(11, 23).value == 101.0
+    assert sheet.cell(11, 24).value == 90.0
+
+    expected_total = (
+        8.0 * 10.0 +
+        (101.0 / 120.0 * 100.0) * 30.0 +
+        90.0 * 30.0
+    ) / 70.0
+    assert abs(sheet.cell(11, 25).value - expected_total) < 0.01
+
+    workbook.close()
+    result["backup_path"].unlink()
+
+
 def test_export_to_excel_student_not_in_excel(excel_service, db, temp_excel):
     """測試匯出時學生不在 Excel 中（應跳過）"""
     # 新增一個 Excel 中不存在的學生
@@ -377,5 +416,48 @@ def test_create_grade_excel_multi_sheets(excel_service, db, tmp_path):
     assert sheet_exams.cell(2, 1).value == "113213001"
     assert sheet_exams.cell(2, 4).value == 85.0  # 期中考
     assert sheet_exams.cell(2, 5).value == 90.0  # 期末考
+
+    workbook.close()
+
+
+def test_create_grade_excel_normalizes_exam_scores_for_semester_total(
+    excel_service,
+    db,
+    tmp_path
+):
+    """測試多工作表匯出時保留原始分數，但學期成績用百分制換算考試"""
+    from grade_tui.services.grade import GradeService
+
+    grade_service = GradeService(db)
+    grade_service.set_grade_weight(1, "interaction", 10.0)
+    grade_service.set_grade_weight(1, "assignment", 30.0)
+    grade_service.set_grade_weight(1, "midterm", 30.0)
+    grade_service.set_grade_weight(1, "final", 30.0)
+
+    grade_service.add_daily_interaction(1, 1, 8.0, 1, datetime(2026, 2, 24).date())
+    assignment = grade_service.create_assignment(1, "測試作業", 100.0)
+    grade_service.record_assignment_score(assignment.id, 1, 95.0, 1)
+    midterm = grade_service.create_exam(1, "期中考", "midterm", 120.0)
+    grade_service.record_exam_score(midterm.id, 1, 101.0, 1)
+    final = grade_service.create_exam(1, "期末考", "final", 100.0)
+    grade_service.record_exam_score(final.id, 1, 90.0, 1)
+
+    excel_path = tmp_path / "normalized_exam_multi_sheet.xlsx"
+    excel_service.create_grade_excel(1, excel_path)
+
+    workbook = openpyxl.load_workbook(excel_path)
+    sheet_overview = workbook["總覽"]
+    sheet_exams = workbook["考試"]
+
+    assert sheet_overview.cell(2, 6).value == 101.0
+    assert sheet_exams.cell(2, 4).value == 101.0
+
+    expected_semester = (
+        8.0 * 10.0 +
+        95.0 * 30.0 +
+        (101.0 / 120.0 * 100.0) * 30.0 +
+        90.0 * 30.0
+    ) / 100.0
+    assert abs(sheet_overview.cell(2, 8).value - expected_semester) < 0.01
 
     workbook.close()

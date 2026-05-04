@@ -65,6 +65,22 @@ def test_set_semester_config(db):
 
     assert updated.semester_start_date == start_date
     assert updated.total_weeks == 16
+    assert updated.midterm_max_score == 100.0
+    assert updated.final_max_score == 100.0
+
+
+def test_set_exam_max_scores(db):
+    """測試設定期中/期末滿分"""
+    class_service = ClassService(db)
+
+    updated = class_service.update_semester_config(
+        class_id=1,
+        midterm_max_score=120.0,
+        final_max_score=110.0
+    )
+
+    assert updated.midterm_max_score == 120.0
+    assert updated.final_max_score == 110.0
 
 
 def test_get_current_week_with_config(db):
