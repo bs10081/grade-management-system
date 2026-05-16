@@ -13,6 +13,9 @@ from ..database.models import Student, ClassStudent
 class StudentService:
     """學生服務"""
 
+    # update_student() 允許更新的欄位白名單，防止欄位名稱被誤用為動態輸入
+    _ALLOWED_UPDATE_FIELDS: frozenset[str] = frozenset({"name", "department", "email", "updated_at"})
+
     def __init__(self, db: Optional[DatabaseConnection] = None):
         """
         初始化學生服務
@@ -277,6 +280,11 @@ class StudentService:
         # 加入更新時間
         updates.append("updated_at = CURRENT_TIMESTAMP")
         params.append(student_id)
+
+        # 只允許白名單欄位進入 SQL（防止欄位名稱誤用）
+        for clause in updates:
+            field = clause.split("=")[0].strip()
+            assert field in self._ALLOWED_UPDATE_FIELDS, f"Unexpected field: {field}"
 
         sql = f"UPDATE students SET {', '.join(updates)} WHERE id = ?"
         self.db.execute(sql, tuple(params))

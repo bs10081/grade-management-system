@@ -9,6 +9,7 @@ from .services.grade import GradeService
 from .services.class_service import ClassService
 from .services.export import ExcelService
 from .services.group_service import GroupService
+from .services.audit_service import AuditService
 
 
 class ConsoleGradeSystem:
@@ -22,8 +23,51 @@ class ConsoleGradeSystem:
         self.class_service = ClassService(self.db)
         self.excel_service = ExcelService(self.db)
         self.group_service = GroupService(self.db)
-        self.current_class_id = 1  # 預設班級 ID
-        self.current_user_id = 1   # 預設使用者 ID
+        self.audit_service = AuditService(self.db)
+        self.current_class_id: int = self._load_or_select_class()
+        self.current_user_id = 1   # 單人 CLI 固定；未來 Web 化時由 JWT 傳入
+
+    def _load_or_select_class(self) -> int:
+        """從 settings 讀取班級 ID；不存在或無效時自動選或互動選擇。"""
+        saved_id = self.class_service.get_current_class_id()
+        if saved_id and self.class_service.get_class(saved_id):
+            return saved_id
+
+        classes = self.class_service.list_classes()
+        if len(classes) == 1:
+            # 唯一班級，自動選取，不中斷使用者
+            self.class_service.save_current_class_id(classes[0].id)
+            return classes[0].id
+
+        return self._switch_class(first_run=True)
+
+    def _switch_class(self, first_run: bool = False) -> int:
+        """列出所有班級讓使用者選擇，並持久化到 settings。"""
+        classes = self.class_service.list_classes()
+        if not classes:
+            print("⚠ 找不到任何班級。請先匯入學生資料後重新啟動。")
+            return 1
+
+        if first_run:
+            print("\n請選擇要操作的班級：")
+        else:
+            print("\n切換班級：")
+
+        for i, cls in enumerate(classes, 1):
+            print(f"  {i}. {cls.name} ({cls.year}學年 第{cls.semester}學期)")
+
+        while True:
+            try:
+                choice = input(f"請輸入編號 (1-{len(classes)}): ").strip()
+                idx = int(choice) - 1
+                if 0 <= idx < len(classes):
+                    selected = classes[idx]
+                    self.class_service.save_current_class_id(selected.id)
+                    print(f"✓ 已切換到：{selected.name}")
+                    return selected.id
+            except (ValueError, IndexError):
+                pass
+            print("輸入無效，請重新選擇")
 
     def run(self):
         """執行主程式"""
@@ -60,15 +104,21 @@ class ConsoleGradeSystem:
                 self._semester_settings()
             elif choice == "10":
                 self._group_mode()
+            elif choice == "11":
+                self._class_statistics()
+            elif choice == "12":
+                self._audit_log_query()
+            elif choice.lower() == "c":
+                self.current_class_id = self._switch_class()
             else:
                 print("無效的選擇，請重新輸入")
 
     def _show_current_class(self):
-        """顯示當前班級資訊"""
+        """顯示當前班級資訊（含切換提示）"""
         sql = "SELECT * FROM classes WHERE id = ?"
         row = self.db.fetchone(sql, (self.current_class_id,))
         if row:
-            print(f"\n目前班級: {row['name']} ({row['year']}學年 第{row['semester']}學期)")
+            print(f"\n目前班級: {row['name']} ({row['year']}學年 第{row['semester']}學期)  [輸入 c 可切換]")
 
     def _show_main_menu(self) -> str:
         """顯示主選單並取得使用者選擇"""
@@ -85,7 +135,10 @@ class ConsoleGradeSystem:
         print("8. 查看加分記錄（按週）")
         print("9. 學期設定")
         print("10. Season AI Workflow 分組")
-        print("0. 離開")
+        print("11. 班級統計")
+        print("12. 稽核日誌查詢")
+        print("c.  切換班級")
+        print("0.  離開")
         print("="*50)
         return input("請選擇: ").strip()
 
@@ -264,6 +317,10 @@ class ConsoleGradeSystem:
 
                 week_info = f"第 {interaction.week_number} 週，" if interaction.week_number else ""
                 print(f"✓ {student.name} 加 {score:+.1f} 分 ({week_info}總計: {total:.1f})\n")
+                self.audit_service.log(
+                    self.current_user_id, "INSERT", "daily_interactions", interaction.id,
+                    note=f"{student.name} +{score:+.1f}",
+                )
             except Exception as e:
                 print(f"✗ 記錄失敗: {e}\n")
 
@@ -331,6 +388,10 @@ class ConsoleGradeSystem:
 
                 week_info = f"（第 {record.week_number} 週）" if record.week_number else ""
                 print(f"✓ 已記錄{type_name}: {student.name} {week_info}\n")
+                self.audit_service.log(
+                    self.current_user_id, "INSERT", "attendance_records", record.id,
+                    note=f"{student.name} {type_name}",
+                )
             except ValueError as e:
                 # 輸入驗證錯誤（如無效的 record_type、未來日期、學生不在班級中等）
                 print(f"✗ 輸入錯誤: {e}\n")
@@ -471,6 +532,10 @@ class ConsoleGradeSystem:
                     note=note
                 )
                 print(f"✓ {student.name} 的作業成績已記錄: {score}/{assignment['max_score']}\n")
+                self.audit_service.log(
+                    self.current_user_id, "INSERT", "assignment_scores", assignment["id"],
+                    note=f"{student.name} {assignment['name']} {score}/{assignment['max_score']}",
+                )
             except Exception as e:
                 print(f"✗ 記錄失敗: {e}\n")
 
@@ -537,6 +602,10 @@ class ConsoleGradeSystem:
                     note=note
                 )
                 print(f"✓ {student.name} 的考試成績已記錄: {score}/{exam.max_score:g}\n")
+                self.audit_service.log(
+                    self.current_user_id, "INSERT", "exam_scores", exam.id,
+                    note=f"{student.name} {exam.name} {score}/{exam.max_score:g}",
+                )
             except Exception as e:
                 print(f"✗ 記錄失敗: {e}\n")
 
@@ -805,6 +874,8 @@ class ConsoleGradeSystem:
         print(f"  總週數: {class_info.total_weeks} 週")
         print(f"  期中考滿分: {class_info.midterm_max_score:g}")
         print(f"  期末考滿分: {class_info.final_max_score:g}")
+        lock_status = "🔒 已鎖定" if class_info.is_locked else "🔓 未鎖定"
+        print(f"  學期狀態: {lock_status}")
 
         # 顯示 Excel 匯出路徑設定
         setting_row = self.db.fetchone(
@@ -818,6 +889,8 @@ class ConsoleGradeSystem:
         print("3. 設定期中考滿分")
         print("4. 設定期末考滿分")
         print("5. 設定 Excel 匯出路徑")
+        print("6. 結算學期（鎖定成績）")
+        print("7. 解除學期結算")
         print("0. 返回")
 
         choice = input("\n請選擇: ").strip()
@@ -834,8 +907,58 @@ class ConsoleGradeSystem:
             self._set_exam_max_score("final")
         elif choice == "5":
             self._set_excel_export_path()
+        elif choice == "6":
+            self._lock_semester()
+        elif choice == "7":
+            self._unlock_semester()
         else:
             print("無效的選擇")
+
+    def _lock_semester(self):
+        """結算並鎖定學期成績。"""
+        cls = self.class_service.get_class(self.current_class_id)
+        if cls and cls.is_locked:
+            print("⚠ 學期已處於鎖定狀態")
+            return
+
+        print("\n⚠ 結算學期後，所有成績寫入將被擋下。")
+        confirm = input("確定要結算學期？(y/n): ").strip().lower()
+        if confirm != "y":
+            print("已取消")
+            return
+
+        try:
+            self.class_service.lock_semester(self.current_class_id, self.current_user_id)
+            print("✓ 學期已結算鎖定")
+            self.audit_service.log(
+                self.current_user_id, "UPDATE", "classes", self.current_class_id,
+                note="學期結算鎖定",
+            )
+        except Exception as e:
+            print(f"✗ 操作失敗: {e}")
+
+    def _unlock_semester(self):
+        """解除學期鎖定。"""
+        cls = self.class_service.get_class(self.current_class_id)
+        if cls and not cls.is_locked:
+            print("⚠ 學期目前未鎖定")
+            return
+
+        print("\n⚠ 解除鎖定後，成績將可再次修改。")
+        confirm = input("確定要解除學期結算？(y/n): ").strip().lower()
+        if confirm != "y":
+            print("已取消")
+            return
+
+        try:
+            self.class_service.unlock_semester(self.current_class_id)
+            print("✓ 學期結算已解除")
+            self.audit_service.log(
+                self.current_user_id, "UPDATE", "classes", self.current_class_id,
+                note="解除學期結算鎖定",
+            )
+        except Exception as e:
+            print(f"✗ 操作失敗: {e}")
 
     def _set_semester_start_date(self):
         """設定學期開始日期"""
@@ -852,6 +975,10 @@ class ConsoleGradeSystem:
                 semester_start_date=start_date
             )
             print(f"✓ 學期開始日期已設定為: {start_date}")
+            self.audit_service.log(
+                self.current_user_id, "UPDATE", "classes", self.current_class_id,
+                note=f"學期開始日期設定為 {start_date}",
+            )
         except ValueError:
             print("✗ 無效的日期格式")
         except Exception as e:
@@ -872,6 +999,10 @@ class ConsoleGradeSystem:
                 total_weeks=total_weeks
             )
             print(f"✓ 總週數已設定為: {total_weeks} 週")
+            self.audit_service.log(
+                self.current_user_id, "UPDATE", "classes", self.current_class_id,
+                note=f"總週數設定為 {total_weeks}",
+            )
         except ValueError as e:
             print(f"✗ 設定失敗: {e}")
         except Exception as e:
@@ -911,6 +1042,10 @@ class ConsoleGradeSystem:
                 )
                 saved_score = updated.final_max_score
             print(f"✓ {exam_name}滿分已設定為: {saved_score:g}")
+            self.audit_service.log(
+                self.current_user_id, "UPDATE", "classes", self.current_class_id,
+                note=f"{exam_name}滿分設定為 {saved_score:g}",
+            )
         except ValueError as e:
             print(f"✗ 設定失敗: {e}")
         except Exception as e:
@@ -1232,8 +1367,144 @@ class ConsoleGradeSystem:
         try:
             count = self.group_service.clear_groups(self.current_class_id)
             print(f"\n✓ 已清除 {count} 個分組")
+            self.audit_service.log(
+                self.current_user_id, "DELETE", "groups", self.current_class_id,
+                note=f"清除 {count} 個分組",
+            )
         except Exception as e:
             print(f"\n✗ 清除失敗: {e}")
+
+    # ──────────────────────────────────────────
+    # 11. 班級統計
+    # ──────────────────────────────────────────
+
+    def _class_statistics(self):
+        """顯示班級統計資訊（人數、平均、排名、及格率等）。"""
+        from .services.grade import GradeService as _GS  # 避免循環匯入
+        import math
+
+        print("\n" + "="*50)
+        print("班級統計")
+        print("="*50)
+
+        cls = self.class_service.get_class(self.current_class_id)
+        if not cls:
+            print("✗ 找不到班級資料")
+            return
+
+        # 取得所有學生成績
+        students = self.student_service.get_students_in_class(self.current_class_id)
+        weights_raw = self.grade_service.get_grade_weights(self.current_class_id)
+        weights = {w.category: w.weight for w in weights_raw} if weights_raw else {
+            "interaction": 10, "assignment": 30, "midterm": 30, "final": 30
+        }
+
+        scores = []
+        for student in students:
+            summary = self.grade_service.get_student_grade_summary(self.current_class_id, student.id)
+            if summary:
+                summary_with_total = summary.with_total(
+                    weights,
+                    midterm_max_score=cls.midterm_max_score,
+                    final_max_score=cls.final_max_score,
+                )
+                if summary_with_total.total_score is not None:
+                    scores.append((student, summary_with_total.total_score))
+
+        total_students = len(students)
+        scored_students = len(scores)
+
+        print(f"\n班級: {cls.name} ({cls.year}學年 第{cls.semester}學期)")
+        print(f"總人數: {total_students} 人  有成績: {scored_students} 人")
+
+        if not scores:
+            print("（尚無成績資料）")
+            return
+
+        vals = [s for _, s in scores]
+        avg = sum(vals) / len(vals)
+        sorted_vals = sorted(vals)
+        n = len(sorted_vals)
+        median = (sorted_vals[n // 2 - 1] + sorted_vals[n // 2]) / 2 if n % 2 == 0 else sorted_vals[n // 2]
+        std = math.sqrt(sum((v - avg) ** 2 for v in vals) / n)
+        pass_rate = sum(1 for v in vals if v >= 60) / n * 100
+        excellent_rate = sum(1 for v in vals if v >= 80) / n * 100
+
+        print(f"\n平均: {avg:.2f}  中位數: {median:.2f}  標準差: {std:.2f}")
+        print(f"最高: {max(vals):.2f}  最低: {min(vals):.2f}")
+        print(f"及格率 (≥60): {pass_rate:.1f}%  優等率 (≥80): {excellent_rate:.1f}%")
+
+        # 分佈統計
+        bins = [("90+", 90, 101), ("80-89", 80, 90), ("70-79", 70, 80), ("60-69", 60, 70), ("<60", 0, 60)]
+        print("\n分數分佈:")
+        for label, lo, hi in bins:
+            count = sum(1 for v in vals if lo <= v < hi)
+            bar = "█" * count
+            print(f"  {label:6s}: {bar} ({count}人)")
+
+        # 排名表（前 10 名）
+        print("\n排名（前 10 名）:")
+        ranked = sorted(scores, key=lambda x: x[1], reverse=True)
+        for rank, (student, score) in enumerate(ranked[:10], 1):
+            print(f"  第{rank:2d}名  {student.student_id}  {student.name:<10s}  {score:.2f}")
+
+        input("\n按 Enter 返回...")
+
+    # ──────────────────────────────────────────
+    # 12. 稽核日誌查詢
+    # ──────────────────────────────────────────
+
+    def _audit_log_query(self):
+        """查詢稽核日誌。"""
+        print("\n" + "="*50)
+        print("稽核日誌查詢")
+        print("="*50)
+        print("1. 查看最近 50 筆")
+        print("2. 依操作類型篩選")
+        print("0. 返回")
+
+        choice = input("請選擇: ").strip()
+
+        if choice == "0":
+            return
+
+        action_filter = None
+        if choice == "2":
+            print("操作類型: INSERT / UPDATE / DELETE")
+            action_filter = input("輸入類型（留空顯示全部）: ").strip().upper() or None
+
+        sql = """
+            SELECT al.id, al.table_name, al.record_id, al.action,
+                   al.changed_by, al.changed_at, al.note
+            FROM audit_log al
+            WHERE al.table_name IN (
+                SELECT name FROM sqlite_master WHERE type='table'
+            )
+        """
+        params: list = []
+
+        if action_filter:
+            sql += " AND al.action = ?"
+            params.append(action_filter)
+
+        sql += " ORDER BY al.changed_at DESC LIMIT 50"
+
+        rows = self.db.fetchall(sql, tuple(params) if params else None)
+
+        if not rows:
+            print("（無日誌記錄）")
+            input("\n按 Enter 返回...")
+            return
+
+        print(f"\n{'ID':>5}  {'時間':<20}  {'資料表':<20}  {'操作':<8}  備註")
+        print("-" * 70)
+        for row in rows:
+            print(
+                f"{row['id']:>5}  {row['changed_at']:<20}  {row['table_name']:<20}  "
+                f"{row['action']:<8}  {row['note'] or ''}"
+            )
+
+        input("\n按 Enter 返回...")
 
 
 def main():

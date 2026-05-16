@@ -405,3 +405,39 @@ def test_past_week_supplement(db):
     summary = grade_service.get_week_summary(class_id=1)
     assert summary[1] == 1
     assert summary[2] == 1
+
+
+def test_week_boundary_day6_still_week1(db):
+    """第 6 天（週 1 最後一天）應仍是第 1 週。"""
+    class_service = ClassService(db)
+    grade_service = GradeService(db)
+
+    start_date = date(2026, 2, 24)
+    class_service.update_semester_config(class_id=1, semester_start_date=start_date, total_weeks=16)
+
+    # days_diff=6 → 6 // 7 + 1 = 1
+    assert grade_service.get_current_week(1, start_date + timedelta(days=6)) == 1
+
+
+def test_week_boundary_last_day_of_semester(db):
+    """16 週學期最後一天（第 111 天）應仍是第 16 週，不是 None。"""
+    class_service = ClassService(db)
+    grade_service = GradeService(db)
+
+    start_date = date(2026, 2, 24)
+    class_service.update_semester_config(class_id=1, semester_start_date=start_date, total_weeks=16)
+
+    last_day = start_date + timedelta(days=16 * 7 - 1)  # days_diff=111 → 111 // 7 + 1 = 16
+    assert grade_service.get_current_week(1, last_day) == 16
+
+
+def test_week_boundary_first_day_of_week2(db):
+    """第 7 天（週 2 第一天）應是第 2 週。"""
+    class_service = ClassService(db)
+    grade_service = GradeService(db)
+
+    start_date = date(2026, 2, 24)
+    class_service.update_semester_config(class_id=1, semester_start_date=start_date, total_weeks=16)
+
+    # days_diff=7 → 7 // 7 + 1 = 2
+    assert grade_service.get_current_week(1, start_date + timedelta(days=7)) == 2

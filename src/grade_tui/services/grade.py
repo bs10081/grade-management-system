@@ -19,6 +19,10 @@ from ..database.models import (
 )
 
 
+class SemesterLockedError(Exception):
+    """學期已結算鎖定，不允許寫入成績。"""
+
+
 class GradeService:
     """成績服務"""
 
@@ -30,6 +34,17 @@ class GradeService:
             db: 資料庫連線（可選，預設使用全域連線）
         """
         self.db = db or get_db()
+
+    def _ensure_semester_unlocked(self, class_id: int) -> None:
+        """若班級已鎖定學期，拋出 SemesterLockedError。"""
+        row = self.db.fetchone(
+            "SELECT is_locked FROM classes WHERE id = ?", (class_id,)
+        )
+        if row and row["is_locked"]:
+            raise SemesterLockedError(
+                f"班級 {class_id} 的學期已結算鎖定，無法再寫入成績。"
+                "如需解鎖請至「9. 學期設定 → 解除結算」。"
+            )
 
     # ========== 課堂互動 ==========
 
@@ -135,6 +150,7 @@ class GradeService:
         if interaction_date is None:
             interaction_date = date.today()
 
+        self._ensure_semester_unlocked(class_id)
         self._ensure_class_exists(class_id)
         self._ensure_student_enrolled(class_id, student_id)
 
@@ -386,6 +402,7 @@ class GradeService:
         if not assignment:
             raise ValueError(f"Assignment {assignment_id} does not exist")
 
+        self._ensure_semester_unlocked(assignment["class_id"])
         self._ensure_student_enrolled(assignment["class_id"], student_id)
 
         sql = """
@@ -428,7 +445,7 @@ class GradeService:
         """
         sql = """
             SELECT
-                SUM(asc.score * a.weight) / SUM(a.weight) as average
+                SUM(asc.score * a.weight) / NULLIF(SUM(a.weight), 0) as average
             FROM assignment_scores asc
             INNER JOIN assignments a ON asc.assignment_id = a.id
             WHERE a.class_id = ? AND asc.student_id = ?
@@ -576,6 +593,7 @@ class GradeService:
         if not exam:
             raise ValueError(f"Exam {exam_id} does not exist")
 
+        self._ensure_semester_unlocked(exam["class_id"])
         self._ensure_student_enrolled(exam["class_id"], student_id)
         validated_score = float(score)
         max_score = float(exam["max_score"])
@@ -888,6 +906,8 @@ class GradeService:
         Raises:
             ValueError: 如果參數無效
         """
+        self._ensure_semester_unlocked(class_id)
+
         # 驗證 record_type
         if record_type not in ['absent', 'late']:
             raise ValueError(f"Invalid record_type: {record_type}. Must be 'absent' or 'late'")
