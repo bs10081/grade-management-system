@@ -1,12 +1,17 @@
 """
 Excel 匯入/匯出服務
 """
+import logging
 from pathlib import Path
 from typing import Optional
 from datetime import datetime, date
 import openpyxl
 import shutil
 import sqlite3
+
+logger = logging.getLogger(__name__)
+
+_MAX_EXCEL_BYTES = 50 * 1024 * 1024  # 50 MB
 
 from ..database.connection import DatabaseConnection, get_db
 from ..database.models import Student, Class, User, StudentExamResult
@@ -54,6 +59,7 @@ class ExcelService:
         Returns:
             (成功匯入數量, 失敗數量)
         """
+        self._validate_excel_path(excel_path)
         workbook = openpyxl.load_workbook(excel_path)
         sheet = workbook.active
 
@@ -114,11 +120,24 @@ class ExcelService:
                 success_count += 1
 
             except Exception as e:
-                print(f"匯入失敗: {student_id} {name} - {e}")
+                logger.error("匯入學生失敗 student_id=%s name=%s: %s", student_id, name, e, exc_info=True)
+                print(f"匯入失敗（第 {success_count + fail_count + 1} 筆）：請確認資料格式")
                 fail_count += 1
 
         workbook.close()
         return success_count, fail_count
+
+    @staticmethod
+    def _validate_excel_path(excel_path: Path) -> None:
+        """驗證 Excel 檔案路徑的安全性。"""
+        resolved = Path(excel_path).resolve()
+        if resolved.suffix.lower() != ".xlsx":
+            raise ValueError(f"只接受 .xlsx 檔案，收到：{resolved.suffix}")
+        if not resolved.exists():
+            raise FileNotFoundError(f"找不到檔案：{resolved}")
+        size = resolved.stat().st_size
+        if size > _MAX_EXCEL_BYTES:
+            raise ValueError(f"檔案過大（{size // 1024 // 1024} MB），上限為 50 MB")
 
     def backup_excel(self, excel_path: Path) -> Path:
         """
@@ -572,6 +591,9 @@ def initialize_default_data(db: Optional[DatabaseConnection] = None) -> tuple[Us
             total_weeks=existing_class["total_weeks"] or 16,
             midterm_max_score=float(existing_class["midterm_max_score"]) if existing_class["midterm_max_score"] is not None else 100.0,
             final_max_score=float(existing_class["final_max_score"]) if existing_class["final_max_score"] is not None else 100.0,
+            is_locked=bool(existing_class["is_locked"]) if existing_class["is_locked"] is not None else False,
+            locked_at=datetime.fromisoformat(existing_class["locked_at"]) if existing_class["locked_at"] else None,
+            locked_by=existing_class["locked_by"],
             created_by=existing_class["created_by"],
             created_at=datetime.fromisoformat(existing_class["created_at"]),
             updated_at=datetime.fromisoformat(existing_class["updated_at"])
@@ -595,6 +617,9 @@ def initialize_default_data(db: Optional[DatabaseConnection] = None) -> tuple[Us
             total_weeks=class_row["total_weeks"] or 16,
             midterm_max_score=float(class_row["midterm_max_score"]) if class_row["midterm_max_score"] is not None else 100.0,
             final_max_score=float(class_row["final_max_score"]) if class_row["final_max_score"] is not None else 100.0,
+            is_locked=False,
+            locked_at=None,
+            locked_by=None,
             created_by=class_row["created_by"],
             created_at=datetime.fromisoformat(class_row["created_at"]),
             updated_at=datetime.fromisoformat(class_row["updated_at"])

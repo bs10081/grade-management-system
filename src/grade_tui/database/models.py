@@ -29,6 +29,9 @@ class Class:
     total_weeks: int
     midterm_max_score: float
     final_max_score: float
+    is_locked: bool
+    locked_at: Optional[datetime]
+    locked_by: Optional[int]
     created_by: int
     created_at: datetime
     updated_at: datetime

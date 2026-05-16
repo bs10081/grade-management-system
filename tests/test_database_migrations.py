@@ -114,7 +114,12 @@ def test_initialize_schema_migrates_legacy_database(tmp_path):
         "001_add_semester_config",
         "002_add_groups",
         "003_add_exam_max_scores",
+        "004_add_semester_lock",
     }
+    # 004：學期鎖定欄位
+    assert "is_locked" in class_columns
+    assert "locked_at" in class_columns
+    assert "locked_by" in class_columns
 
     row = db.fetchone(
         """

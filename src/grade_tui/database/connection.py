@@ -32,10 +32,13 @@ class DatabaseConnection:
             if self.db_path != ":memory:" and hasattr(self.db_path, 'parent'):
                 self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
+            # isolation_level=None：啟用 autocommit，讓 execute() 不受 Python sqlite3
+            # 隱式交易管理干擾，改由 transaction() context manager 以明確的
+            # BEGIN/COMMIT/ROLLBACK 控制原子性。兩者搭配使用是刻意設計。
             self._connection = sqlite3.connect(
                 self.db_path,
                 check_same_thread=False,
-                isolation_level=None  # autocommit mode
+                isolation_level=None,
             )
             # 啟用外鍵約束
             self._connection.execute("PRAGMA foreign_keys = ON")
@@ -160,6 +163,7 @@ class DatabaseConnection:
             ("001_add_semester_config", self._apply_migration_001_add_semester_config),
             ("002_add_groups", self._apply_migration_002_add_groups),
             ("003_add_exam_max_scores", self._apply_migration_003_add_exam_max_scores),
+            ("004_add_semester_lock", self._apply_migration_004_add_semester_lock),
         )
 
     def _apply_migration_001_add_semester_config(self) -> None:
@@ -321,6 +325,19 @@ class DatabaseConnection:
             """
         )
 
+    def _apply_migration_004_add_semester_lock(self) -> None:
+        """新增學期結算鎖定欄位。"""
+        if not self._column_exists("classes", "is_locked"):
+            self.execute(
+                "ALTER TABLE classes ADD COLUMN is_locked BOOLEAN NOT NULL DEFAULT 0"
+            )
+        if not self._column_exists("classes", "locked_at"):
+            self.execute("ALTER TABLE classes ADD COLUMN locked_at TIMESTAMP")
+        if not self._column_exists("classes", "locked_by"):
+            self.execute(
+                "ALTER TABLE classes ADD COLUMN locked_by INTEGER REFERENCES users(id)"
+            )
+
     def _is_migration_applied(self, version: str) -> bool:
         """檢查 migration 是否已被記錄。"""
         row = self.fetchone(
@@ -353,8 +370,15 @@ class DatabaseConnection:
         )
         return row is not None
 
+    _VALID_IDENTIFIER = frozenset(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+    )
+
     def _column_exists(self, table_name: str, column_name: str) -> bool:
         """檢查欄位是否存在。"""
+        # PRAGMA 不支援參數化查詢，因此驗證 table_name 只含合法識別字元
+        if not all(c in self._VALID_IDENTIFIER for c in table_name):
+            raise ValueError(f"Invalid table name: {table_name!r}")
         rows = self.fetchall(f"PRAGMA table_info({table_name})")
         return any(row["name"] == column_name for row in rows)
 
