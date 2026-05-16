@@ -1,12 +1,9 @@
 # 成績管理系統
 
-本專案目前唯一正式支援的操作模式是 **Console 模式**。
+單人使用的本機 CLI 成績管理系統，以 SQLite 儲存資料，Console 模式操作。
 
 - 正式 CLI entrypoint：`grade-tui`
 - 對應實作：`grade_tui.console:main`
-- 舊的 `grade_tui.app` / Textual TUI 入口已停用，直接啟動會顯示指引並以 non-zero exit 結束
-
-完整操作說明請參閱 [CONSOLE_README.md](CONSOLE_README.md)。
 
 ## 快速開始
 
@@ -28,43 +25,55 @@ source .venv/bin/activate
 grade-tui
 ```
 
-`run.sh` 會先檢查 `data/grades.db` 是否存在；若資料庫不存在，會先執行 `python scripts/import_students.py` 做初始化。若環境內已安裝 `grade-tui`，會優先使用正式 console script；否則會 fallback 到 source checkout 的 `python -m grade_tui.console`。
+`run.sh` 會先檢查 `data/grades.db` 是否存在；若資料庫不存在，會先執行 `python scripts/import_students.py` 做初始化。
 
-## 支援狀態
+## 主要功能
 
-### 正式支援
+| 選單 | 功能 |
+|---|---|
+| 1 | 課堂互動加分 |
+| 2 | 出缺席登記 |
+| 3 | 作業成績登記 |
+| 4 | 期中考成績 |
+| 5 | 期末考成績 |
+| 6 | 查詢學生成績 |
+| 7 | 設定成績權重 |
+| 8 | 同步成績到 Excel |
+| 9 | 學期設定 |
+| 10 | Season AI Workflow 分組 |
+| 11 | 班級統計 |
+| 12 | 稽核日誌查詢 |
+| c | 切換班級 |
 
-- `grade-tui`
-- `python -m grade_tui.console`
-- `./run.sh`
+### 學期設定（選單 9）
 
-### 不再支援
-
-- `python -m grade_tui.app`
-- 任何依賴舊 Textual TUI 的啟動方式
-
-如果你需要保留既有 shell script、alias 或文件，請一律改成呼叫 `grade-tui` 或 `python -m grade_tui.console`。
-
-## Console 主要功能
-
-1. 課堂互動加分
-2. 作業成績登記
-3. 期中考成績
-4. 期末考成績
-5. 查詢學生成績
-6. 設定權重
-7. 同步成績到 Excel
-8. 查看加分記錄（按週）
-9. 學期設定
-10. Season AI Workflow 分組
-
-`9. 學期設定` 目前可調整：
-
-- 學期開始日期
-- 總週數
-- 期中考滿分
-- 期末考滿分
+- 學期開始日期、總週數
+- 期中 / 期末考滿分（支援自訂，0 < 滿分 ≤ 10000）
 - Excel 匯出路徑
+- 學期結算鎖定 / 解除鎖定
+
+### 班級統計（選單 11）
+
+顯示班級整體成績分析：平均分、中位數、標準差、及格率、優等率、各區段人數分佈，以及前 10 名排名。
+
+### 稽核日誌（選單 12）
+
+記錄所有成績寫入操作（加分、作業、考試、出缺席、學期設定、分組清除），可依操作類型篩選查詢。
+
+### 學期結算鎖定
+
+結算後鎖定班級，阻止任何成績寫入（含互動加分、出缺席、作業、考試），防止誤改。解除鎖定需二次確認。
+
+## 資料庫 Migration
+
+系統啟動時自動套用所有 migration，支援舊版資料庫升級：
+
+| Migration | 內容 |
+|---|---|
+| 001 | 新增學期設定欄位（開始日期、總週數） |
+| 002 | 新增分組相關資料表 |
+| 003 | 新增考試自訂滿分 |
+| 004 | 新增學期鎖定欄位 |
 
 ## 開發安裝
 
@@ -78,8 +87,10 @@ uv pip install -e ".[dev]"
 
 ```bash
 source .venv/bin/activate
-python -m pytest
+python3 -m pytest
 ```
+
+目前測試覆蓋 122 個案例，涵蓋 service 層、migration 升級、邊界條件。
 
 ## 授權
 
