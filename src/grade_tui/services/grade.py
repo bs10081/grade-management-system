@@ -175,6 +175,34 @@ class GradeService:
 
         return self._row_to_daily_interaction(row)
 
+    def delete_daily_interaction(self, record_id: int) -> bool:
+        """
+        刪除課堂互動記錄
+
+        Args:
+            record_id: 記錄 ID
+
+        Returns:
+            是否成功刪除
+
+        Raises:
+            SemesterLockedError: 記錄所屬班級的學期已結算鎖定
+        """
+        row = self.db.fetchone(
+            "SELECT class_id FROM daily_interactions WHERE id = ?",
+            (record_id,)
+        )
+        if not row:
+            return False
+
+        self._ensure_semester_unlocked(row["class_id"])
+
+        cursor = self.db.execute(
+            "DELETE FROM daily_interactions WHERE id = ?",
+            (record_id,)
+        )
+        return cursor.rowcount > 0
+
     def get_student_interaction_score(
         self,
         class_id: int,
@@ -356,6 +384,12 @@ class GradeService:
         Returns:
             作業物件
         """
+        self._ensure_class_exists(class_id)
+        max_score = self._validate_max_score(max_score)
+        weight = float(weight)
+        if weight <= 0:
+            raise ValueError("weight must be greater than 0")
+
         sql = """
             INSERT INTO assignments
             (class_id, name, max_score, weight, due_date, description)
@@ -396,7 +430,7 @@ class GradeService:
             作業成績物件
         """
         assignment = self.db.fetchone(
-            "SELECT class_id FROM assignments WHERE id = ?",
+            "SELECT class_id, max_score FROM assignments WHERE id = ?",
             (assignment_id,)
         )
         if not assignment:
@@ -404,6 +438,10 @@ class GradeService:
 
         self._ensure_semester_unlocked(assignment["class_id"])
         self._ensure_student_enrolled(assignment["class_id"], student_id)
+        score = float(score)
+        max_score = float(assignment["max_score"])
+        if score < 0 or score > max_score:
+            raise ValueError(f"Score must be between 0 and {max_score}")
 
         sql = """
             INSERT INTO assignment_scores
@@ -431,26 +469,33 @@ class GradeService:
     def get_student_assignment_average(
         self,
         class_id: int,
-        student_id: int
+        student_id: int,
+        category: str = "assignment"
     ) -> Optional[float]:
         """
-        取得學生的作業平均分數（加權）
+        取得學生指定類別的作業平均分數（百分制、加權）
+
+        每份作業先以滿分換算成百分制再加權平均，
+        未繳交的作業依「缺交算 0」政策計 0 分。
 
         Args:
             class_id: 班級 ID
             student_id: 學生 ID
+            category: 作業類別（'assignment' 作業 / 'worksheet' 學習單）
 
         Returns:
-            平均分數或 None
+            百分制平均分數；班上該類別沒有任何項目時回傳 None
         """
         sql = """
             SELECT
-                SUM(asc.score * a.weight) / NULLIF(SUM(a.weight), 0) as average
-            FROM assignment_scores asc
-            INNER JOIN assignments a ON asc.assignment_id = a.id
-            WHERE a.class_id = ? AND asc.student_id = ?
+                SUM(COALESCE(asc.score / a.max_score * 100.0, 0) * a.weight)
+                    / NULLIF(SUM(a.weight), 0) as average
+            FROM assignments a
+            LEFT JOIN assignment_scores asc
+                ON a.id = asc.assignment_id AND asc.student_id = ?
+            WHERE a.class_id = ? AND a.category = ?
         """
-        row = self.db.fetchone(sql, (class_id, student_id))
+        row = self.db.fetchone(sql, (student_id, class_id, category))
         return float(row["average"]) if row and row["average"] is not None else None
 
     def get_class_assignments(self, class_id: int) -> list[Assignment]:
@@ -707,7 +752,9 @@ class GradeService:
 
         if exam_type == "midterm":
             return float(row["midterm_max_score"] or 100.0)
-        return float(row["final_max_score"] or 100.0)
+        if exam_type == "final":
+            return float(row["final_max_score"] or 100.0)
+        return 100.0  # workshop 等其他類型無班級層級預設，使用 100
 
     # ========== 權重設定 ==========
 
@@ -762,6 +809,74 @@ class GradeService:
 
         return {row["category"]: float(row["weight"]) for row in rows}
 
+    # ========== 成績摘要 ==========
+
+    def get_student_grade_summary(
+        self,
+        class_id: int,
+        student_id: int
+    ) -> Optional[StudentGradeSummary]:
+        """
+        取得學生的成績摘要（各項目皆為百分制）
+
+        缺考/缺交政策：班上有該項目但學生沒有成績時計 0 分；
+        班上完全沒有該項目時欄位為 None（總成績不計入該權重）。
+
+        Args:
+            class_id: 班級 ID
+            student_id: 學生 ID
+
+        Returns:
+            成績摘要（total_score 需另呼叫 with_total 計算），學生不存在時為 None
+        """
+        row = self.db.fetchone(
+            "SELECT * FROM students WHERE id = ?", (student_id,)
+        )
+        if not row:
+            return None
+
+        student = Student(
+            id=row["id"],
+            student_id=row["student_id"],
+            name=row["name"],
+            department=row["department"],
+            email=row["email"],
+            created_at=datetime.fromisoformat(row["created_at"]),
+            updated_at=datetime.fromisoformat(row["updated_at"])
+        )
+
+        has_interactions = self.db.fetchone(
+            "SELECT 1 FROM daily_interactions WHERE class_id = ? LIMIT 1",
+            (class_id,)
+        )
+        interaction_score = (
+            self.get_student_interaction_score(class_id, student_id)
+            if has_interactions else None
+        )
+
+        return StudentGradeSummary(
+            student=student,
+            interaction_score=interaction_score,
+            worksheet_score=self.get_student_assignment_average(class_id, student_id, category="worksheet"),
+            assignment_score=self.get_student_assignment_average(class_id, student_id, category="assignment"),
+            midterm_score=self._exam_percentage_or_zero(class_id, student_id, "midterm"),
+            final_score=self._exam_percentage_or_zero(class_id, student_id, "final"),
+            workshop_score=self._exam_percentage_or_zero(class_id, student_id, "workshop"),
+            total_score=None,
+        )
+
+    def _exam_percentage_or_zero(
+        self,
+        class_id: int,
+        student_id: int,
+        exam_type: str
+    ) -> Optional[float]:
+        """考試百分制分數；缺考計 0，班上沒有該考試時為 None。"""
+        if not self.get_latest_exam(class_id, exam_type):
+            return None
+        result = self.get_student_exam_result(class_id, student_id, exam_type)
+        return result.percentage_score() if result else 0.0
+
     # ========== 輔助方法 ==========
 
     def _row_to_daily_interaction(self, row) -> DailyInteraction:
@@ -788,7 +903,8 @@ class GradeService:
             weight=float(row["weight"]),
             due_date=date.fromisoformat(row["due_date"]) if row["due_date"] else None,
             description=row["description"],
-            created_at=datetime.fromisoformat(row["created_at"])
+            created_at=datetime.fromisoformat(row["created_at"]),
+            category=row["category"],
         )
 
     def _row_to_assignment_score(self, row) -> AssignmentScore:
@@ -867,7 +983,7 @@ class GradeService:
 
     def _validate_exam_type(self, exam_type: str) -> str:
         """驗證考試類型。"""
-        if exam_type not in {"midterm", "final"}:
+        if exam_type not in {"midterm", "final", "workshop"}:
             raise ValueError(f"Invalid exam_type: {exam_type}")
         return exam_type
 

@@ -164,6 +164,9 @@ class DatabaseConnection:
             ("002_add_groups", self._apply_migration_002_add_groups),
             ("003_add_exam_max_scores", self._apply_migration_003_add_exam_max_scores),
             ("004_add_semester_lock", self._apply_migration_004_add_semester_lock),
+            ("005_add_email_log", self._apply_migration_005_add_email_log),
+            ("006_add_assignment_category", self._apply_migration_006_add_assignment_category),
+            ("007_expand_grade_weight_categories", self._apply_migration_007_expand_grade_weight_categories),
         )
 
     def _apply_migration_001_add_semester_config(self) -> None:
@@ -337,6 +340,78 @@ class DatabaseConnection:
             self.execute(
                 "ALTER TABLE classes ADD COLUMN locked_by INTEGER REFERENCES users(id)"
             )
+
+    def _apply_migration_005_add_email_log(self) -> None:
+        """新增成績通知信寄送記錄表。"""
+        if not self._table_exists("email_log"):
+            self.execute(
+                """
+                CREATE TABLE email_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    class_id INTEGER NOT NULL,
+                    student_id TEXT NOT NULL,
+                    email TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('sent', 'failed')),
+                    detail TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+
+        if not self._index_exists("idx_email_log_class_student"):
+            self.execute(
+                """
+                CREATE INDEX idx_email_log_class_student
+                    ON email_log(class_id, student_id)
+                """
+            )
+
+    def _apply_migration_006_add_assignment_category(self) -> None:
+        """assignments 加 category 欄位，區分作業 / 學習單（既有資料回填 'assignment'）。"""
+        if not self._column_exists("assignments", "category"):
+            self.execute(
+                """
+                ALTER TABLE assignments
+                ADD COLUMN category TEXT NOT NULL DEFAULT 'assignment'
+                CHECK(category IN ('assignment', 'worksheet'))
+                """
+            )
+
+    def _apply_migration_007_expand_grade_weight_categories(self) -> None:
+        """擴充 grade_weights 允許的成績類別（加入 worksheet、workshop）。
+
+        SQLite 無法原地修改 CHECK，需重建資料表。grade_weights 沒有任何
+        inbound 外鍵（沒有子表 cascade），故重建可安全置於一般交易內。
+        """
+        row = self.fetchone(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='grade_weights'"
+        )
+        if row and row["sql"] and "'worksheet'" in row["sql"]:
+            return  # 已是新版六類別 CHECK
+
+        self.execute(
+            """
+            CREATE TABLE grade_weights_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                class_id INTEGER NOT NULL,
+                category TEXT NOT NULL CHECK(category IN ('interaction', 'worksheet', 'assignment', 'midterm', 'final', 'workshop')),
+                weight REAL NOT NULL CHECK(weight >= 0 AND weight <= 100),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+                UNIQUE(class_id, category)
+            )
+            """
+        )
+        self.execute(
+            """
+            INSERT INTO grade_weights_new (id, class_id, category, weight, created_at, updated_at)
+            SELECT id, class_id, category, weight, created_at, updated_at
+            FROM grade_weights
+            """
+        )
+        self.execute("DROP TABLE grade_weights")
+        self.execute("ALTER TABLE grade_weights_new RENAME TO grade_weights")
 
     def _is_migration_applied(self, version: str) -> bool:
         """檢查 migration 是否已被記錄。"""

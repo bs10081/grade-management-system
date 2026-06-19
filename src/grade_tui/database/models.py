@@ -94,6 +94,7 @@ class Assignment:
     due_date: Optional[date]
     description: Optional[str]
     created_at: datetime
+    category: str = 'assignment'  # 'assignment' 作業 / 'worksheet' 學習單
 
 
 @dataclass(frozen=True)
@@ -181,59 +182,51 @@ class AuditLog:
 
 @dataclass(frozen=True)
 class StudentGradeSummary:
-    """學生成績摘要（用於顯示）"""
+    """
+    學生成績摘要（各項目皆為百分制）
+
+    各欄位的 None 表示「班上沒有此項目」（該權重不計入總成績）；
+    數值 0 表示「學生缺考/缺交，依政策計 0 分」。
+    interaction_score 為累加的加分總點數，直接以 0-100 量綱計入。
+    """
     student: Student
     interaction_score: Optional[float]  # 課堂互動總分
-    assignment_score: Optional[float]   # 作業平均
-    midterm_score: Optional[float]      # 期中考
-    final_score: Optional[float]        # 期末考
+    worksheet_score: Optional[float]    # 學習單平均（百分制，缺交計 0）
+    assignment_score: Optional[float]   # 作業平均（百分制，缺交計 0）
+    midterm_score: Optional[float]      # 期中考（百分制，缺考計 0）
+    final_score: Optional[float]        # 期末考（百分制，缺考計 0）
+    workshop_score: Optional[float]     # AI Workshop 考試（百分制，缺考計 0）
     total_score: Optional[float]        # 總成績（加權後）
 
-    def with_total(
-        self,
-        weights: dict[str, float],
-        midterm_max_score: float = 100.0,
-        final_max_score: float = 100.0
-    ) -> "StudentGradeSummary":
+    def with_total(self, weights: dict[str, float]) -> "StudentGradeSummary":
         """
-        計算總成績
+        計算學期總成績（系統中唯一的總成績公式）
 
         Args:
             weights: 權重字典 {'interaction': 10, 'assignment': 30, ...}
 
         Returns:
-            包含總成績的新物件
+            包含總成績的新物件；班上沒有任何適用項目時 total_score 為 None
         """
+        components = {
+            "interaction": self.interaction_score,
+            "worksheet": self.worksheet_score,
+            "assignment": self.assignment_score,
+            "midterm": self.midterm_score,
+            "final": self.final_score,
+            "workshop": self.workshop_score,
+        }
+
         total = 0.0
         total_weight = 0.0
+        for category, score in components.items():
+            if score is None:
+                continue
+            weight = weights.get(category, 0.0)
+            total += score * weight
+            total_weight += weight
 
-        if self.interaction_score is not None:
-            total += self.interaction_score * weights.get("interaction", 0) / 100
-            total_weight += weights.get("interaction", 0)
-
-        if self.assignment_score is not None:
-            total += self.assignment_score * weights.get("assignment", 0) / 100
-            total_weight += weights.get("assignment", 0)
-
-        if self.midterm_score is not None:
-            normalized_midterm = (
-                self.midterm_score / midterm_max_score * 100
-                if midterm_max_score > 0 else 0.0
-            )
-            total += normalized_midterm * weights.get("midterm", 0) / 100
-            total_weight += weights.get("midterm", 0)
-
-        if self.final_score is not None:
-            normalized_final = (
-                self.final_score / final_max_score * 100
-                if final_max_score > 0 else 0.0
-            )
-            total += normalized_final * weights.get("final", 0) / 100
-            total_weight += weights.get("final", 0)
-
-        # 如果有任何成績，計算總分
-        final_total = (total / total_weight * 100) if total_weight > 0 else None
-
+        final_total = total / total_weight if total_weight > 0 else None
         return replace(self, total_score=final_total)
 
 

@@ -10,6 +10,7 @@ from .services.class_service import ClassService
 from .services.export import ExcelService
 from .services.group_service import GroupService
 from .services.audit_service import AuditService
+from .services.email_service import EmailService
 
 
 class ConsoleGradeSystem:
@@ -24,6 +25,7 @@ class ConsoleGradeSystem:
         self.excel_service = ExcelService(self.db)
         self.group_service = GroupService(self.db)
         self.audit_service = AuditService(self.db)
+        self.email_service = EmailService(self.db)
         self.current_class_id: int = self._load_or_select_class()
         self.current_user_id = 1   # 單人 CLI 固定；未來 Web 化時由 JWT 傳入
 
@@ -84,34 +86,43 @@ class ConsoleGradeSystem:
             if choice == "0":
                 print("\n感謝使用，再見！")
                 break
-            elif choice == "1":
-                self._interaction_mode()
-            elif choice == "2":
-                self._assignment_mode()
-            elif choice == "3":
-                self._exam_mode("midterm")
-            elif choice == "4":
-                self._exam_mode("final")
-            elif choice == "5":
-                self._query_student_grade()
-            elif choice == "6":
-                self._set_weights()
-            elif choice == "7":
-                self._sync_grades_to_excel()
-            elif choice == "8":
-                self._view_interactions_by_week()
-            elif choice == "9":
-                self._semester_settings()
-            elif choice == "10":
-                self._group_mode()
-            elif choice == "11":
-                self._class_statistics()
-            elif choice == "12":
-                self._audit_log_query()
-            elif choice.lower() == "c":
-                self.current_class_id = self._switch_class()
-            else:
-                print("無效的選擇，請重新輸入")
+
+            try:
+                if choice == "1":
+                    self._interaction_mode()
+                elif choice == "2":
+                    self._assignment_mode()
+                elif choice == "3":
+                    self._exam_mode("midterm")
+                elif choice == "4":
+                    self._exam_mode("final")
+                elif choice == "5":
+                    self._query_student_grade()
+                elif choice == "6":
+                    self._set_weights()
+                elif choice == "7":
+                    self._sync_grades_to_excel()
+                elif choice == "8":
+                    self._view_interactions_by_week()
+                elif choice == "9":
+                    self._semester_settings()
+                elif choice == "10":
+                    self._group_mode()
+                elif choice == "11":
+                    self._class_statistics()
+                elif choice == "12":
+                    self._audit_log_query()
+                elif choice == "13":
+                    self._email_mode()
+                elif choice.lower() == "c":
+                    self.current_class_id = self._switch_class()
+                else:
+                    print("無效的選擇，請重新輸入")
+            except Exception as e:
+                # 單一功能出錯不應中斷整個系統
+                print(f"\n✗ 功能執行失敗: {e}")
+                import traceback
+                traceback.print_exc()
 
     def _show_current_class(self):
         """顯示當前班級資訊（含切換提示）"""
@@ -137,6 +148,7 @@ class ConsoleGradeSystem:
         print("10. Season AI Workflow 分組")
         print("11. 班級統計")
         print("12. 稽核日誌查詢")
+        print("13. 成績通知信")
         print("c.  切換班級")
         print("0.  離開")
         print("="*50)
@@ -458,11 +470,19 @@ class ConsoleGradeSystem:
             print("名稱不可為空")
             return
 
-        max_score_input = input("滿分 (預設 100): ").strip()
-        max_score = float(max_score_input) if max_score_input else 100.0
+        try:
+            max_score_input = input("滿分 (預設 100): ").strip()
+            max_score = float(max_score_input) if max_score_input else 100.0
 
-        weight_input = input("權重 (預設 1.0): ").strip()
-        weight = float(weight_input) if weight_input else 1.0
+            weight_input = input("權重 (預設 1.0): ").strip()
+            weight = float(weight_input) if weight_input else 1.0
+        except ValueError:
+            print("✗ 無效的數字")
+            return
+
+        if max_score <= 0 or weight <= 0:
+            print("✗ 滿分與權重必須大於 0")
+            return
 
         due_date_input = input("截止日期 (YYYY-MM-DD, 可略過): ").strip()
         due_date = None
@@ -681,10 +701,22 @@ class ConsoleGradeSystem:
         )
         print(f"課堂互動: {interaction_score:.1f}")
 
+        # 學習單平均
+        worksheet_avg = self.grade_service.get_student_assignment_average(
+            self.current_class_id,
+            student.id,
+            category="worksheet"
+        )
+        if worksheet_avg is not None:
+            print(f"學習單平均: {worksheet_avg:.2f}")
+        else:
+            print("學習單平均: 尚無資料")
+
         # 作業平均
         assignment_avg = self.grade_service.get_student_assignment_average(
             self.current_class_id,
-            student.id
+            student.id,
+            category="assignment"
         )
         if assignment_avg is not None:
             print(f"作業平均: {assignment_avg:.2f}")
@@ -713,6 +745,17 @@ class ConsoleGradeSystem:
         else:
             print("期末考: 尚無資料")
 
+        # AI Workshop
+        workshop = self.grade_service.get_student_exam_result(
+            self.current_class_id,
+            student.id,
+            "workshop"
+        )
+        if workshop:
+            print(f"AI Workshop: {workshop.score}/{workshop.max_score:g}")
+        else:
+            print("AI Workshop: 尚無資料")
+
         print("-"*50)
 
     def _set_weights(self):
@@ -726,9 +769,11 @@ class ConsoleGradeSystem:
 
         categories = {
             'interaction': '課堂互動',
+            'worksheet': '學習單',
             'assignment': '作業',
             'midterm': '期中考',
-            'final': '期末考'
+            'final': '期末考',
+            'workshop': 'AI Workshop'
         }
 
         print("\n目前權重:")
@@ -817,35 +862,75 @@ class ConsoleGradeSystem:
             print("無效的輸入")
 
     def _show_week_interactions(self, week_number: int):
-        """顯示指定週次的加分記錄"""
-        print(f"\n{'='*70}")
-        print(f"第 {week_number} 週 加分記錄")
-        print("="*70)
+        """顯示指定週次的加分記錄，可輸入編號刪除誤登的記錄"""
+        while True:
+            print(f"\n{'='*70}")
+            print(f"第 {week_number} 週 加分記錄")
+            print("="*70)
 
-        interactions = self.grade_service.get_interactions_by_week(
-            self.current_class_id,
-            week_number
-        )
+            interactions = self.grade_service.get_interactions_by_week(
+                self.current_class_id,
+                week_number
+            )
 
-        if not interactions:
-            print("無記錄")
-            return
+            if not interactions:
+                print("無記錄")
+                input("\n按 Enter 繼續...")
+                return
 
-        # 列印表頭
-        print(f"{'學號':<12} {'姓名':<10} {'分數':<8} {'備註':<20} {'日期':<12}")
-        print("-" * 70)
+            # 列印表頭
+            print(f"{'編號':<6} {'學號':<12} {'姓名':<10} {'分數':<8} {'備註':<20} {'日期':<12}")
+            print("-" * 70)
 
-        total_score = 0.0
-        for student, interaction in interactions:
-            note = interaction.note or ""
-            date_str = interaction.date.isoformat()
-            print(f"{student.student_id:<12} {student.name:<10} {interaction.score:+6.1f}   {note:<20} {date_str:<12}")
-            total_score += interaction.score
+            total_score = 0.0
+            for index, (student, interaction) in enumerate(interactions, start=1):
+                note = interaction.note or ""
+                date_str = interaction.date.isoformat()
+                print(f"{index:<6} {student.student_id:<12} {student.name:<10} {interaction.score:+6.1f}   {note:<20} {date_str:<12}")
+                total_score += interaction.score
 
-        print("-" * 70)
-        print(f"總計: {len(interactions)} 筆，共 {total_score:+.1f} 分")
+            print("-" * 70)
+            print(f"總計: {len(interactions)} 筆，共 {total_score:+.1f} 分")
 
-        input("\n按 Enter 繼續...")
+            choice = input("\n輸入編號刪除該筆記錄（按 Enter 返回）: ").strip()
+            if not choice:
+                return
+
+            try:
+                index = int(choice)
+            except ValueError:
+                print("✗ 無效的編號")
+                continue
+
+            if not 1 <= index <= len(interactions):
+                print("✗ 無效的編號")
+                continue
+
+            student, interaction = interactions[index - 1]
+            confirm = input(
+                f"確定刪除 {student.name} {interaction.score:+.1f} 分"
+                f"（{interaction.date.isoformat()}）？(y/N): "
+            ).strip().lower()
+            if confirm != "y":
+                continue
+
+            try:
+                if self.grade_service.delete_daily_interaction(interaction.id):
+                    print(f"✓ 已刪除 {student.name} {interaction.score:+.1f} 分")
+                    self.audit_service.log(
+                        self.current_user_id, "DELETE", "daily_interactions", interaction.id,
+                        note=f"{student.name} {interaction.score:+.1f}",
+                        old_value={
+                            "student_id": interaction.student_id,
+                            "date": interaction.date.isoformat(),
+                            "score": interaction.score,
+                            "note": interaction.note,
+                        },
+                    )
+                else:
+                    print("✗ 找不到該筆記錄")
+            except Exception as e:
+                print(f"✗ 刪除失敗: {e}")
 
     def _semester_settings(self):
         """學期設定"""
@@ -1109,11 +1194,28 @@ class ConsoleGradeSystem:
             print(f"✗ 設定失敗: {e}")
 
     def _sync_grades_to_excel(self):
-        """同步成績到 Excel（使用自訂格式）"""
+        """同步成績到 Excel"""
         print("\n" + "="*50)
-        print("同步成績到 Excel（自訂格式）")
+        print("同步成績到 Excel")
         print("="*50)
 
+        print("\n1. 建立新的成績檔（多工作表）")
+        print("2. 寫回既有學校範本（依學號比對，自動備份）")
+        print("0. 返回主選單")
+
+        mode = input("\n請選擇模式: ").strip()
+
+        if mode == "1":
+            self._create_new_grade_excel()
+        elif mode == "2":
+            self._export_to_school_template()
+        elif mode == "0":
+            return
+        else:
+            print("✗ 無效的選項")
+
+    def _create_new_grade_excel(self):
+        """建立新的成績 Excel 檔案（多工作表自訂格式）"""
         # 取得設定的 Excel 匯出路徑
         setting_row = self.db.fetchone(
             "SELECT value FROM settings WHERE key = 'excel_export_path'"
@@ -1174,14 +1276,62 @@ class ConsoleGradeSystem:
             import traceback
             traceback.print_exc()
 
+    def _export_to_school_template(self):
+        """寫回既有學校成績範本（依學號比對，寫入 V/W/X/Y 欄）"""
+        excel_path_str = input("\n學校範本 Excel 檔案路徑: ").strip()
+
+        if not excel_path_str:
+            print("已取消")
+            return
+
+        excel_path = self._validate_excel_path(excel_path_str)
+        if not excel_path:
+            return
+
+        if not excel_path.exists():
+            print(f"✗ 找不到檔案: {excel_path}")
+            print("  範本模式會寫回既有的學校成績檔，請先確認檔案路徑是否正確")
+            return
+
+        print(f"\n即將寫回學校範本:")
+        print(f"  路徑: {excel_path}")
+        print(f"  寫入欄位: V(平時) / W(期中) / X(期末) / Y(總分)")
+        print(f"  寫入前會自動備份原檔")
+
+        confirm = input("\n確定繼續？(y/n): ").strip().lower()
+
+        if confirm not in ["y", "yes"]:
+            print("已取消")
+            return
+
+        try:
+            print("\n匯出中...")
+            result = self.excel_service.export_to_excel(
+                excel_path=excel_path,
+                class_id=self.current_class_id
+            )
+
+            print("\n" + "="*50)
+            print("匯出完成！")
+            print("="*50)
+            print(f"✓ 成功寫回: {result['exported_count']} 名學生")
+            print(f"⚠ 跳過（範本中無對應學號）: {result['skipped_count']} 名")
+            print(f"✓ 原檔備份: {result['backup_path']}")
+            print("="*50)
+
+        except Exception as e:
+            print(f"\n✗ 匯出失敗: {e}")
+            import traceback
+            traceback.print_exc()
+
     def _validate_excel_path(self, path_str: str) -> Optional[Path]:
         """驗證 Excel 檔案路徑的安全性"""
         try:
             excel_path = Path(path_str).expanduser().resolve()
 
-            # 檢查檔案副檔名
-            if excel_path.suffix.lower() not in ['.xlsx', '.xls']:
-                print("✗ 只支援 .xlsx 或 .xls 檔案")
+            # 檢查檔案副檔名（openpyxl 只能正確寫出 .xlsx）
+            if excel_path.suffix.lower() != '.xlsx':
+                print("✗ 只支援 .xlsx 檔案")
                 return None
 
             return excel_path
@@ -1380,7 +1530,6 @@ class ConsoleGradeSystem:
 
     def _class_statistics(self):
         """顯示班級統計資訊（人數、平均、排名、及格率等）。"""
-        from .services.grade import GradeService as _GS  # 避免循環匯入
         import math
 
         print("\n" + "="*50)
@@ -1393,21 +1542,17 @@ class ConsoleGradeSystem:
             return
 
         # 取得所有學生成績
-        students = self.student_service.get_students_in_class(self.current_class_id)
-        weights_raw = self.grade_service.get_grade_weights(self.current_class_id)
-        weights = {w.category: w.weight for w in weights_raw} if weights_raw else {
-            "interaction": 10, "assignment": 30, "midterm": 30, "final": 30
+        students = self.student_service.get_class_students(self.current_class_id)
+        weights = self.grade_service.get_class_weights(self.current_class_id) or {
+            "interaction": 10.0, "worksheet": 0.0, "assignment": 30.0,
+            "midterm": 30.0, "final": 30.0, "workshop": 0.0
         }
 
         scores = []
         for student in students:
             summary = self.grade_service.get_student_grade_summary(self.current_class_id, student.id)
             if summary:
-                summary_with_total = summary.with_total(
-                    weights,
-                    midterm_max_score=cls.midterm_max_score,
-                    final_max_score=cls.final_max_score,
-                )
+                summary_with_total = summary.with_total(weights)
                 if summary_with_total.total_score is not None:
                     scores.append((student, summary_with_total.total_score))
 
@@ -1502,6 +1647,197 @@ class ConsoleGradeSystem:
             print(
                 f"{row['id']:>5}  {row['changed_at']:<20}  {row['table_name']:<20}  "
                 f"{row['action']:<8}  {row['note'] or ''}"
+            )
+
+        input("\n按 Enter 返回...")
+
+
+    # ──────────────────────────────────────────
+    # 13. 成績通知信
+    # ──────────────────────────────────────────
+
+    def _email_mode(self):
+        """成績通知信子選單"""
+        while True:
+            print("\n" + "="*50)
+            print("成績通知信")
+            print("="*50)
+            print("1. 設定郵件參數")
+            print("2. 產生信件預覽")
+            print("3. 寄測試信到指定信箱")
+            print("4. 正式寄送給全班")
+            print("5. 查看寄送記錄")
+            print("0. 返回主選單")
+
+            choice = input("\n請選擇: ").strip()
+
+            if choice == "0":
+                break
+            elif choice == "1":
+                self._email_settings()
+            elif choice == "2":
+                self._email_preview()
+            elif choice == "3":
+                self._email_send_test()
+            elif choice == "4":
+                self._email_send_all()
+            elif choice == "5":
+                self._email_view_log()
+            else:
+                print("無效的選擇")
+
+    def _email_settings(self):
+        """設定郵件參數（逐項顯示目前值，留空保留）"""
+        from .services.email_service import SETTING_DESCRIPTIONS
+
+        print("\n=== 郵件參數設定 ===")
+        print("（顯示目前值，直接按 Enter 保留不變）\n")
+
+        settings = self.email_service.get_settings()
+        items = [
+            ("email_smtp_host", "SMTP 伺服器"),
+            ("email_smtp_port", "SMTP 連接埠"),
+            ("email_smtp_user", "寄件帳號（完整 email）"),
+            ("email_domain", "學生信箱網域"),
+            ("email_prefix", "學生信箱學號前綴"),
+        ]
+
+        changed = 0
+        for key, label in items:
+            current = settings[key] or "（未設定）"
+            new_value = input(f"{label} [{current}]: ").strip()
+            if not new_value:
+                continue
+            try:
+                self.email_service.set_setting(key, new_value)
+                changed += 1
+            except ValueError as e:
+                print(f"✗ {e}")
+
+        if changed:
+            print(f"\n✓ 已更新 {changed} 項設定")
+            sample = self.email_service.student_email("113213001")
+            print(f"  學生信箱範例: {sample}")
+        else:
+            print("\n未修改任何設定")
+
+    def _email_preview(self):
+        """產生信件預覽檔"""
+        preview_dir = Path.cwd() / "output" / "email_previews"
+        try:
+            preview_dir, count = self.email_service.write_previews(
+                self.current_class_id, preview_dir
+            )
+            print(f"\n✓ 已產生 {count} 封信件預覽：{preview_dir}")
+            print("  確認內容無誤後，可用「3. 寄測試信」或「4. 正式寄送」")
+        except Exception as e:
+            print(f"\n✗ 產生預覽失敗: {e}")
+
+    def _email_send_test(self):
+        """寄測試信到指定信箱"""
+        recipient = input("\n測試信收件信箱: ").strip()
+        if not recipient or "@" not in recipient:
+            print("✗ 請輸入有效的信箱")
+            return
+
+        limit_input = input("封數（預設 3，輸入 0 表示全部）: ").strip()
+        try:
+            limit = int(limit_input) if limit_input else 3
+        except ValueError:
+            print("✗ 無效的封數")
+            return
+        if limit == 0:
+            limit = None  # 全部
+
+        try:
+            sender, password = EmailService.get_smtp_credentials(
+                self.email_service.get_settings()["email_smtp_user"]
+            )
+            print(f"\n測試模式：信件全部寄到 {recipient}\n")
+            result = self.email_service.send_emails(
+                self.current_class_id, sender, password,
+                override_recipient=recipient,
+                limit=limit,
+            )
+            print(f"\n寄送完成：成功 {result['success']} 封、失敗 {result['fail']} 封")
+        except Exception as e:
+            print(f"\n✗ 寄送失敗: {e}")
+
+    def _email_send_all(self):
+        """正式寄送給全班學生"""
+        legacy_csv = Path.cwd() / "output" / "sent_log.csv"
+
+        try:
+            _, reports = self.email_service.collect_grade_report(self.current_class_id)
+            already_sent = self.email_service.load_sent_ids(
+                self.current_class_id, legacy_csv
+            )
+            to_send = [
+                r for r in reports
+                if r["student"].student_id not in already_sent
+            ]
+        except Exception as e:
+            print(f"\n✗ 整理成績資料失敗: {e}")
+            return
+
+        print(f"\n班級學生共 {len(reports)} 人")
+        if len(reports) - len(to_send):
+            print(f"（已寄送過 {len(reports) - len(to_send)} 人，本次自動跳過）")
+        print(f"即將寄送 {len(to_send)} 封成績通知信給學生本人。")
+
+        if not to_send:
+            print("沒有需要寄送的學生")
+            return
+
+        confirm = input("確定正式寄送？請輸入 yes: ").strip().lower()
+        if confirm != "yes":
+            print("已取消，未寄送任何信件")
+            return
+
+        try:
+            sender, password = EmailService.get_smtp_credentials(
+                self.email_service.get_settings()["email_smtp_user"]
+            )
+            print()
+            result = self.email_service.send_emails(
+                self.current_class_id, sender, password,
+                skip_already_sent=True,
+                legacy_csv=legacy_csv,
+            )
+            print(
+                f"\n寄送完成：成功 {result['success']} 封、"
+                f"失敗 {result['fail']} 封、跳過 {result['skipped']} 人"
+            )
+            if result["fail"]:
+                print("失敗名單見「5. 查看寄送記錄」，重新執行會自動補寄")
+
+            self.audit_service.log(
+                self.current_user_id, "INSERT", "email_log", self.current_class_id,
+                note=(
+                    f"寄送成績通知信：成功 {result['success']} / "
+                    f"失敗 {result['fail']} / 跳過 {result['skipped']}"
+                ),
+                new_value=result,
+            )
+        except Exception as e:
+            print(f"\n✗ 寄送失敗: {e}")
+
+    def _email_view_log(self):
+        """查看寄送記錄"""
+        log = self.email_service.get_send_log(self.current_class_id, limit=50)
+
+        if not log:
+            print("\n（尚無寄送記錄）")
+            return
+
+        print(f"\n{'時間':<20}  {'學號':<11}  {'狀態':<6}  信箱 / 錯誤")
+        print("-" * 70)
+        for entry in log:
+            status_mark = "✓ 成功" if entry["status"] == "sent" else "✗ 失敗"
+            extra = entry["detail"] if entry["status"] == "failed" else entry["email"]
+            print(
+                f"{entry['created_at']:<20}  {entry['student_id']:<11}  "
+                f"{status_mark:<6}  {extra}"
             )
 
         input("\n按 Enter 返回...")

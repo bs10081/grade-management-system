@@ -64,10 +64,13 @@ def test_console_cli_smoke_is_hermetic(tmp_path):
             "113213002",
             "6",
             "10",
+            "0",
             "30",
             "30",
             "30",
+            "0",
             "7",
+            "1",
             str(export_path),
             "y",
             "0",
@@ -125,7 +128,9 @@ def test_console_cli_smoke_is_hermetic(tmp_path):
     assert float(exam_row["score"]) == 88.0
     assert weights == {
         "interaction": 10.0,
+        "worksheet": 0.0,
         "assignment": 30.0,
         "midterm": 30.0,
         "final": 30.0,
+        "workshop": 0.0,
     }

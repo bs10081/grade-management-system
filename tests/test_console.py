@@ -201,13 +201,14 @@ class TestConsoleGradeSystem:
         with patch('grade_tui.console.get_db', return_value=temp_db):
             system = ConsoleGradeSystem()
 
-            # 模擬使用者輸入
+            # 模擬使用者輸入（六類別，總和 100% → 不需確認）
             inputs = iter([
                 "10",   # 課堂互動
+                "0",    # 學習單
                 "30",   # 作業
                 "30",   # 期中考
                 "30",   # 期末考
-                "y"     # 確認
+                "0",    # AI Workshop
             ])
             monkeypatch.setattr('builtins.input', lambda _: next(inputs))
 
@@ -216,21 +217,25 @@ class TestConsoleGradeSystem:
             # 驗證權重已設定
             weights = system.grade_service.get_class_weights(1)
             assert weights['interaction'] == 10.0
+            assert weights['worksheet'] == 0.0
             assert weights['assignment'] == 30.0
             assert weights['midterm'] == 30.0
             assert weights['final'] == 30.0
+            assert weights['workshop'] == 0.0
 
     def test_set_weights_invalid_total(self, temp_db, monkeypatch, capsys):
         """測試設定權重 - 總和不等於 100%"""
         with patch('grade_tui.console.get_db', return_value=temp_db):
             system = ConsoleGradeSystem()
 
-            # 模擬使用者輸入（總和為 110%）
+            # 模擬使用者輸入（六類別，總和為 110%）
             inputs = iter([
                 "40",   # 課堂互動
+                "0",    # 學習單
                 "30",   # 作業
                 "30",   # 期中考
                 "10",   # 期末考（總和 = 110）
+                "0",    # AI Workshop
                 "n"     # 不確認
             ])
             monkeypatch.setattr('builtins.input', lambda _: next(inputs))
@@ -600,7 +605,7 @@ class TestConsoleGradeSystem:
                     "3", "113213002", "80", "", "",  # 期中考
                     "4", "n",         # 期末考（不建立）
                     "5", "113213002", # 查詢成績
-                    "6", "", "", "", "",  # 權重設定（全部跳過）
+                    "6", "", "", "", "", "", "",  # 權重設定（六類別全部跳過）
                     "0"               # 離開
                 ])
                 monkeypatch.setattr('builtins.input', lambda _: next(inputs))
@@ -770,8 +775,8 @@ class TestConsoleGradeSystem:
         with patch('grade_tui.console.get_db', return_value=temp_db):
             system = ConsoleGradeSystem()
 
-            # 模擬使用者全部跳過
-            inputs = iter(["", "", "", ""])
+            # 模擬使用者全部跳過（六類別）
+            inputs = iter(["", "", "", "", "", ""])
             monkeypatch.setattr('builtins.input', lambda _: next(inputs))
 
             system._set_weights()
@@ -845,7 +850,7 @@ class TestConsoleGradeSystem:
             )
             monkeypatch.setattr(system.excel_service, "create_grade_excel", create_excel_mock)
 
-            sync_inputs = iter(["", "y"])
+            sync_inputs = iter(["1", "", "y"])
             monkeypatch.setattr('builtins.input', lambda _: next(sync_inputs))
             system._sync_grades_to_excel()
 
@@ -856,6 +861,72 @@ class TestConsoleGradeSystem:
                 class_id=1,
                 excel_path=saved_path.resolve()
             )
+
+    def test_sync_grades_template_mode_exports_to_existing_file(
+        self,
+        temp_db,
+        monkeypatch,
+        tmp_path,
+        capsys
+    ):
+        """測試選單 7 模式 2：寫回既有學校範本（依學號比對，自動備份）"""
+        import openpyxl
+
+        with patch('grade_tui.console.get_db', return_value=temp_db):
+            system = ConsoleGradeSystem()
+
+            # 建立既有的學校範本（學號在 B 欄、第 11 列起）
+            template_path = tmp_path / "school_template.xlsx"
+            workbook = openpyxl.Workbook()
+            sheet = workbook.active
+            sheet.cell(11, 2, "113213002")  # B 欄學號
+            sheet.cell(11, 3, "文鈺棼")
+            workbook.save(template_path)
+            workbook.close()
+
+            # 記錄一筆平時成績
+            system.grade_service.add_daily_interaction(
+                class_id=1, student_id=1, score=5.0, recorded_by=1
+            )
+
+            sync_inputs = iter(["2", str(template_path), "y"])
+            monkeypatch.setattr('builtins.input', lambda _: next(sync_inputs))
+            system._sync_grades_to_excel()
+
+            captured = capsys.readouterr()
+            assert "成功寫回: 1 名學生" in captured.out
+            assert "跳過（範本中無對應學號）: 0 名" in captured.out
+            assert "_backup_" in captured.out  # 顯示備份檔路徑
+
+            # 驗證成績已寫入 V 欄（平時成績）
+            workbook = openpyxl.load_workbook(template_path)
+            sheet = workbook.active
+            assert sheet.cell(11, 22).value == 5.0
+            workbook.close()
+
+            # 驗證備份檔確實存在
+            backups = list(tmp_path.glob("school_template_backup_*.xlsx"))
+            assert len(backups) == 1
+
+    def test_sync_grades_template_mode_file_not_found(
+        self,
+        temp_db,
+        monkeypatch,
+        tmp_path,
+        capsys
+    ):
+        """測試選單 7 模式 2：範本檔案不存在時給出友善訊息"""
+        with patch('grade_tui.console.get_db', return_value=temp_db):
+            system = ConsoleGradeSystem()
+
+            missing_path = tmp_path / "not_there.xlsx"
+            sync_inputs = iter(["2", str(missing_path)])
+            monkeypatch.setattr('builtins.input', lambda _: next(sync_inputs))
+            system._sync_grades_to_excel()
+
+            captured = capsys.readouterr()
+            assert "找不到檔案" in captured.out
+            assert not missing_path.exists()
 
     def test_set_exam_max_score_updates_class_and_latest_exam(self, temp_db, monkeypatch):
         """測試設定考試滿分時會同步更新班級與最新考試"""
@@ -891,3 +962,70 @@ class TestConsoleGradeSystem:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+    # ========== 選單 13：成績通知信 ==========
+
+    def test_email_mode_menu_exit(self, temp_db, monkeypatch):
+        """選單 13 進入後可直接返回，不影響主迴圈"""
+        with patch('grade_tui.console.get_db', return_value=temp_db):
+            system = ConsoleGradeSystem()
+
+            inputs = iter(["0"])
+            monkeypatch.setattr('builtins.input', lambda _: next(inputs))
+            system._email_mode()  # 不應拋出例外
+
+    def test_email_settings_flow_writes_to_db(self, temp_db, monkeypatch, capsys):
+        """設定郵件參數：輸入值寫入 settings，留空保留"""
+        with patch('grade_tui.console.get_db', return_value=temp_db):
+            system = ConsoleGradeSystem()
+
+            # host 留空 / port 留空 / user 輸入 / domain 輸入 / prefix 留空
+            inputs = iter(["", "", "ta@ncnu.edu.tw", "example.edu.tw", ""])
+            monkeypatch.setattr('builtins.input', lambda _: next(inputs))
+            system._email_settings()
+
+            settings = system.email_service.get_settings()
+            assert settings["email_smtp_user"] == "ta@ncnu.edu.tw"
+            assert settings["email_domain"] == "example.edu.tw"
+            assert settings["email_smtp_host"] == "smtp.ncnu.edu.tw"  # 未改
+
+            captured = capsys.readouterr()
+            assert "已更新 2 項設定" in captured.out
+            assert "s113213002@example.edu.tw" not in captured.out  # 範例用固定學號
+            assert "@example.edu.tw" in captured.out
+
+    def test_email_send_all_requires_yes(self, temp_db, monkeypatch, capsys):
+        """正式寄送：非 yes 不寄、不要求帳密"""
+        with patch('grade_tui.console.get_db', return_value=temp_db):
+            system = ConsoleGradeSystem()
+
+            send_mock = Mock()
+            monkeypatch.setattr(system.email_service, "send_emails", send_mock)
+            inputs = iter(["n"])
+            monkeypatch.setattr('builtins.input', lambda _: next(inputs))
+
+            system._email_send_all()
+
+            send_mock.assert_not_called()
+            assert "已取消" in capsys.readouterr().out
+
+    def test_email_view_log_shows_entries(self, temp_db, monkeypatch, capsys):
+        """查看寄送記錄：顯示學號與狀態"""
+        with patch('grade_tui.console.get_db', return_value=temp_db):
+            system = ConsoleGradeSystem()
+
+            system.email_service.log_send(
+                1, "113213002", "s113213002@ncnu.edu.tw", "sent"
+            )
+            system.email_service.log_send(
+                1, "113213099", "s113213099@ncnu.edu.tw", "failed", "mailbox full"
+            )
+
+            monkeypatch.setattr('builtins.input', lambda _: "")
+            system._email_view_log()
+
+            output = capsys.readouterr().out
+            assert "113213002" in output
+            assert "✓ 成功" in output
+            assert "113213099" in output
+            assert "mailbox full" in output

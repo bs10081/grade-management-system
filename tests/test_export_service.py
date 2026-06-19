@@ -358,32 +358,39 @@ def test_create_grade_excel_multi_sheets(excel_service, db, tmp_path):
     # 讀取 Excel 驗證結構
     workbook = openpyxl.load_workbook(excel_path)
 
-    # 驗證工作表數量和名稱
-    assert len(workbook.sheetnames) == 4
+    # 驗證工作表數量和名稱（含新增的「學習單」分頁）
+    assert len(workbook.sheetnames) == 6
     assert "總覽" in workbook.sheetnames
     assert "平時成績" in workbook.sheetnames
     assert "作業" in workbook.sheetnames
+    assert "學習單" in workbook.sheetnames
     assert "考試" in workbook.sheetnames
+    assert "出缺席" in workbook.sheetnames
 
-    # === 驗證總覽工作表 ===
+    # === 驗證總覽工作表（10 欄：…平時總分, 學習單, 作業平均, 期中, 期末, AI Workshop, 學期成績）===
     sheet_overview = workbook["總覽"]
     assert sheet_overview.cell(1, 1).value == "學號"
     assert sheet_overview.cell(1, 4).value == "平時總分"
-    assert sheet_overview.cell(1, 5).value == "作業平均"
-    assert sheet_overview.cell(1, 8).value == "學期成績"
+    assert sheet_overview.cell(1, 5).value == "學習單"
+    assert sheet_overview.cell(1, 6).value == "作業平均"
+    assert sheet_overview.cell(1, 7).value == "期中考"
+    assert sheet_overview.cell(1, 8).value == "期末考"
+    assert sheet_overview.cell(1, 9).value == "AI Workshop"
+    assert sheet_overview.cell(1, 10).value == "學期成績"
 
     # 驗證學生資料
     assert sheet_overview.cell(2, 1).value == "113213001"
     assert sheet_overview.cell(2, 3).value == "測試學生"
     assert sheet_overview.cell(2, 4).value == 8.0  # 平時總分 (5+3)
-    assert sheet_overview.cell(2, 5).value == 95.0  # 作業平均
-    assert sheet_overview.cell(2, 6).value == 85.0  # 期中考
-    assert sheet_overview.cell(2, 7).value == 90.0  # 期末考
+    assert sheet_overview.cell(2, 5).value is None  # 學習單（本測試無學習單）
+    assert sheet_overview.cell(2, 6).value == 95.0  # 作業平均
+    assert sheet_overview.cell(2, 7).value == 85.0  # 期中考
+    assert sheet_overview.cell(2, 8).value == 90.0  # 期末考
 
     # 驗證學期成績計算
     # (8*10 + 95*30 + 85*30 + 90*30) / 100 = (80 + 2850 + 2550 + 2700) / 100 = 81.8
     expected_semester = (8.0 * 10.0 + 95.0 * 30.0 + 85.0 * 30.0 + 90.0 * 30.0) / 100.0
-    assert abs(sheet_overview.cell(2, 8).value - expected_semester) < 0.01
+    assert abs(sheet_overview.cell(2, 10).value - expected_semester) < 0.01
 
     # === 驗證平時成績工作表 ===
     sheet_daily = workbook["平時成績"]
@@ -449,7 +456,7 @@ def test_create_grade_excel_normalizes_exam_scores_for_semester_total(
     sheet_overview = workbook["總覽"]
     sheet_exams = workbook["考試"]
 
-    assert sheet_overview.cell(2, 6).value == 101.0
+    assert sheet_overview.cell(2, 7).value == 101.0  # 期中考（col 7）
     assert sheet_exams.cell(2, 4).value == 101.0
 
     expected_semester = (
@@ -458,6 +465,213 @@ def test_create_grade_excel_normalizes_exam_scores_for_semester_total(
         (101.0 / 120.0 * 100.0) * 30.0 +
         90.0 * 30.0
     ) / 100.0
-    assert abs(sheet_overview.cell(2, 8).value - expected_semester) < 0.01
+    assert abs(sheet_overview.cell(2, 10).value - expected_semester) < 0.01
 
+    workbook.close()
+
+
+# ========== Excel 美化（標示、統計列、出缺席表） ==========
+
+def _add_second_student(db):
+    """新增第二位學生（無任何成績）供標示測試。"""
+    db.execute(
+        "INSERT INTO students (student_id, name, department) VALUES (?, ?, ?)",
+        ("113213999", "二號學生", "資管系2")
+    )
+    db.execute(
+        "INSERT INTO class_students (class_id, student_id) VALUES (?, ?)", (1, 2)
+    )
+
+
+def test_create_grade_excel_attendance_sheet(excel_service, db, tmp_path):
+    """第五工作表「出缺席」列出每人缺席/遲到次數"""
+    from datetime import date
+    from grade_tui.services.grade import GradeService
+
+    grade_service = GradeService(db)
+    db.execute(
+        "UPDATE classes SET semester_start_date = '2026-03-02' WHERE id = 1"
+    )
+    grade_service.add_attendance_record(1, 1, date(2026, 3, 3), "absent", 1)
+    grade_service.add_attendance_record(1, 1, date(2026, 3, 10), "absent", 1)
+    grade_service.add_attendance_record(1, 1, date(2026, 3, 17), "late", 1)
+
+    excel_path = tmp_path / "attendance.xlsx"
+    excel_service.create_grade_excel(1, excel_path)
+
+    workbook = openpyxl.load_workbook(excel_path)
+    sheet = workbook["出缺席"]
+    assert sheet.cell(1, 1).value == "學號"
+    assert sheet.cell(1, 4).value == "缺席次數"
+    assert sheet.cell(1, 5).value == "遲到次數"
+    assert sheet.cell(2, 1).value == "113213001"
+    assert sheet.cell(2, 4).value == 2
+    assert sheet.cell(2, 5).value == 1
+    workbook.close()
+
+
+def test_create_grade_excel_marks_missing_assignment_and_absent_exam(
+    excel_service, db, tmp_path
+):
+    """未繳作業標黃底「未繳」；班上有考試但缺考標紅底「缺考」"""
+    from grade_tui.services.grade import GradeService
+
+    grade_service = GradeService(db)
+    _add_second_student(db)
+
+    assignment = grade_service.create_assignment(1, "作業一", 100.0)
+    grade_service.record_assignment_score(assignment.id, 1, 80.0, 1)
+    midterm = grade_service.create_exam(1, "期中考", "midterm", 100.0)
+    grade_service.record_exam_score(midterm.id, 1, 85.0, 1)
+
+    excel_path = tmp_path / "marks.xlsx"
+    excel_service.create_grade_excel(1, excel_path)
+
+    workbook = openpyxl.load_workbook(excel_path)
+
+    # 作業表：學生 2 未繳 → 黃底「未繳」
+    sheet_assignments = workbook["作業"]
+    missing_cell = sheet_assignments.cell(3, 4)
+    assert missing_cell.value == "未繳"
+    assert missing_cell.fill.start_color.rgb == "FFFFF2CC"
+
+    # 考試表 + 總覽：學生 2 缺考 → 紅底「缺考」（總覽期中欄為 col 7）
+    for sheet, col in [(workbook["考試"], 4), (workbook["總覽"], 7)]:
+        absent_cell = sheet.cell(3, col)
+        assert absent_cell.value == "缺考"
+        assert absent_cell.fill.start_color.rgb == "FFFFC7CE"
+        assert absent_cell.font.color.rgb == "FF9C0006"
+
+    # 班上沒有期末考 → 總覽期末欄（col 8）留白（不標缺考）
+    assert workbook["總覽"].cell(2, 8).value is None
+    workbook.close()
+
+
+def test_create_grade_excel_zero_score_not_marked_missing(
+    excel_service, db, tmp_path
+):
+    """登記 0 分是有效成績：照數字顯示，不標未繳"""
+    from grade_tui.services.grade import GradeService
+
+    grade_service = GradeService(db)
+    assignment = grade_service.create_assignment(1, "作業一", 100.0)
+    grade_service.record_assignment_score(assignment.id, 1, 0.0, 1)
+
+    excel_path = tmp_path / "zero.xlsx"
+    excel_service.create_grade_excel(1, excel_path)
+
+    workbook = openpyxl.load_workbook(excel_path)
+    cell = workbook["作業"].cell(2, 4)
+    assert cell.value == 0
+    assert cell.fill.fill_type != "solid"
+    workbook.close()
+
+
+def test_create_grade_excel_red_font_for_failing_scores(
+    excel_service, db, tmp_path
+):
+    """不及格紅字：考試以原始分數判斷（≥60 及格，不論滿分），學期成績仍以百分制 <60 紅字"""
+    from grade_tui.services.grade import GradeService
+
+    grade_service = GradeService(db)
+    _add_second_student(db)
+    grade_service.set_grade_weight(1, "midterm", 100.0)
+
+    midterm = grade_service.create_exam(1, "期中考", "midterm", 120.0)
+    grade_service.record_exam_score(midterm.id, 1, 60.0, 1)   # 原始 60 → 及格（即使只有 50%）
+    grade_service.record_exam_score(midterm.id, 2, 59.0, 1)   # 原始 59 → 不及格
+
+    excel_path = tmp_path / "failing.xlsx"
+    excel_service.create_grade_excel(1, excel_path)
+
+    workbook = openpyxl.load_workbook(excel_path)
+    sheet_overview = workbook["總覽"]
+
+    # 學生 1：原始分 60（120 滿分、僅 50%）→ 依原始分及格 → 不標紅字（黑字）（期中欄為 col 7）
+    midterm_cell = sheet_overview.cell(2, 7)
+    assert midterm_cell.value == 60.0
+    assert midterm_cell.font.color.rgb != "FFFF0000"
+    assert workbook["考試"].cell(2, 4).font.color.rgb != "FFFF0000"
+
+    # 學生 2：原始分 59 → 不及格 → 紅字
+    assert sheet_overview.cell(3, 7).value == 59.0
+    assert sheet_overview.cell(3, 7).font.color.rgb == "FFFF0000"
+
+    # 學期成績仍以百分制計：學生 1 = 50% < 60 → 紅字（個別考試及格、總分卻不及格的刻意分歧）
+    semester_cell = sheet_overview.cell(2, 10)
+    assert semester_cell.value == 50.0
+    assert semester_cell.font.color.rgb == "FFFF0000"
+    workbook.close()
+
+
+def test_create_grade_excel_overview_statistics(excel_service, db, tmp_path):
+    """總覽底部統計列：平均/最高/最低/有成績人數，粗體"""
+    from grade_tui.services.grade import GradeService
+
+    grade_service = GradeService(db)
+    _add_second_student(db)
+
+    midterm = grade_service.create_exam(1, "期中考", "midterm", 100.0)
+    grade_service.record_exam_score(midterm.id, 1, 80.0, 1)
+    grade_service.record_exam_score(midterm.id, 2, 90.0, 1)
+
+    excel_path = tmp_path / "stats.xlsx"
+    excel_service.create_grade_excel(1, excel_path)
+
+    workbook = openpyxl.load_workbook(excel_path)
+    sheet = workbook["總覽"]
+
+    # 兩位學生 → 資料佔 row 2-3，統計列從 row 4 起
+    assert sheet.cell(4, 1).value == "平均"
+    assert sheet.cell(5, 1).value == "最高"
+    assert sheet.cell(6, 1).value == "最低"
+    assert sheet.cell(7, 1).value == "有成績人數"
+
+    # 期中欄（col 7）的統計值
+    assert sheet.cell(4, 7).value == 85.0
+    assert sheet.cell(5, 7).value == 90.0
+    assert sheet.cell(6, 7).value == 80.0
+    assert sheet.cell(7, 7).value == 2
+
+    # 樣式：粗體、平均列數字格式
+    assert sheet.cell(4, 1).font.bold is True
+    assert sheet.cell(4, 7).number_format == "0.00"
+    workbook.close()
+
+
+def test_create_grade_excel_worksheet_and_workshop_columns(excel_service, db, tmp_path):
+    """總覽含學習單欄(col5)與 AI Workshop 欄(col9)；另有學習單分頁、考試分頁含 AI Workshop"""
+    from grade_tui.services.grade import GradeService
+
+    gs = GradeService(db)
+    ws = gs.create_assignment(1, "學習單一", 100.0)
+    db.execute("UPDATE assignments SET category='worksheet' WHERE id=?", (ws.id,))
+    gs.record_assignment_score(ws.id, 1, 88.0, 1)
+    hw = gs.create_assignment(1, "作業一", 100.0)
+    gs.record_assignment_score(hw.id, 1, 77.0, 1)
+    workshop = gs.create_exam(1, "AI Workshop", "workshop", 100.0)
+    gs.record_exam_score(workshop.id, 1, 66.0, 1)
+
+    excel_path = tmp_path / "ws_wk.xlsx"
+    result = excel_service.create_grade_excel(1, excel_path)
+    assert result["assignments_count"] == 1
+    assert result["worksheets_count"] == 1
+
+    workbook = openpyxl.load_workbook(excel_path)
+    ov = workbook["總覽"]
+    assert ov.cell(1, 5).value == "學習單" and ov.cell(2, 5).value == 88.0
+    assert ov.cell(1, 6).value == "作業平均" and ov.cell(2, 6).value == 77.0
+    assert ov.cell(1, 9).value == "AI Workshop" and ov.cell(2, 9).value == 66.0
+
+    # 學習單分頁存在且列出該項
+    assert "學習單" in workbook.sheetnames
+    assert workbook["學習單"].cell(1, 4).value == "學習單一"
+    assert workbook["學習單"].cell(2, 4).value == 88.0
+
+    # 作業分頁只列作業類
+    assert workbook["作業"].cell(1, 4).value == "作業一"
+
+    # 考試分頁含 AI Workshop 欄
+    assert workbook["考試"].cell(1, 6).value == "AI Workshop"
+    assert workbook["考試"].cell(2, 6).value == 66.0
     workbook.close()
