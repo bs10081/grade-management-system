@@ -54,3 +54,9 @@ htmlcov/
 .DS_Store
 Thumbs.db
 grades_export.xlsx
+
+# 成績通知信預覽與寄送日誌（含學生個資，不進版控）
+output/
+
+# SMTP 帳密（絕不進版控）
+.env

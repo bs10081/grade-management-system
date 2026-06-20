@@ -115,11 +115,37 @@ def test_initialize_schema_migrates_legacy_database(tmp_path):
         "002_add_groups",
         "003_add_exam_max_scores",
         "004_add_semester_lock",
+        "005_add_email_log",
+        "006_add_assignment_category",
+        "007_expand_grade_weight_categories",
+        "009_add_email_version",
     }
+    # 006：作業 category 欄位（既有資料回填 'assignment'）
+    assignment_columns = {
+        row["name"] for row in db.fetchall("PRAGMA table_info(assignments)")
+    }
+    assert "category" in assignment_columns
+    # 007：grade_weights 接受新類別 worksheet / workshop
+    grade_weights_sql = db.fetchone(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='grade_weights'"
+    )["sql"]
+    assert "worksheet" in grade_weights_sql and "workshop" in grade_weights_sql
+    # 009：email_log 版本欄位
+    email_log_columns = {
+        row["name"] for row in db.fetchall("PRAGMA table_info(email_log)")
+    }
+    assert "version" in email_log_columns
     # 004：學期鎖定欄位
     assert "is_locked" in class_columns
     assert "locked_at" in class_columns
     assert "locked_by" in class_columns
+    # 005：寄送記錄表
+    assert db.fetchone(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'email_log'"
+    ) is not None
+    assert db.fetchone(
+        "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_email_log_class_student'"
+    ) is not None
 
     row = db.fetchone(
         """

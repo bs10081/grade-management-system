@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS class_students (
 CREATE TABLE IF NOT EXISTS grade_weights (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     class_id INTEGER NOT NULL,
-    category TEXT NOT NULL CHECK(category IN ('interaction', 'assignment', 'midterm', 'final')),
+    category TEXT NOT NULL CHECK(category IN ('interaction', 'worksheet', 'assignment', 'midterm', 'final', 'workshop')),
     weight REAL NOT NULL CHECK(weight >= 0 AND weight <= 100),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS assignments (
     name TEXT NOT NULL,
     max_score REAL NOT NULL DEFAULT 100,
     weight REAL NOT NULL DEFAULT 1.0, -- 在作業類別中的權重
+    category TEXT NOT NULL DEFAULT 'assignment' CHECK(category IN ('assignment', 'worksheet')), -- 作業 / 學習單
     due_date DATE,
     description TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -125,7 +126,7 @@ CREATE TABLE IF NOT EXISTS exams (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     class_id INTEGER NOT NULL,
     name TEXT NOT NULL,
-    exam_type TEXT NOT NULL CHECK(exam_type IN ('midterm', 'final')),
+    exam_type TEXT NOT NULL CHECK(exam_type IN ('midterm', 'final', 'workshop')),
     max_score REAL NOT NULL DEFAULT 100,
     exam_date DATE,
     description TEXT,
@@ -223,6 +224,20 @@ CREATE TABLE IF NOT EXISTS group_members (
 CREATE INDEX IF NOT EXISTS idx_groups_class ON groups(class_id);
 CREATE INDEX IF NOT EXISTS idx_group_members_group ON group_members(group_id);
 CREATE INDEX IF NOT EXISTS idx_group_members_student ON group_members(student_id);
+
+-- 成績通知信寄送記錄表
+CREATE TABLE IF NOT EXISTS email_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id INTEGER NOT NULL,
+    student_id TEXT NOT NULL,  -- 學號字串（非 students.id），學生退選後記錄仍可讀
+    email TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('sent', 'failed')),
+    detail TEXT,
+    version INTEGER NOT NULL DEFAULT 1,  -- 寄送版本（V1/V2/...），同版本內去重、跨版本可重寄
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_email_log_class_student ON email_log(class_id, student_id);
 
 -- 初始化預設設定
 INSERT OR IGNORE INTO settings (key, value, description) VALUES
