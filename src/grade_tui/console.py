@@ -1700,6 +1700,7 @@ class ConsoleGradeSystem:
             ("email_smtp_user", "寄件帳號（完整 email）"),
             ("email_domain", "學生信箱網域"),
             ("email_prefix", "學生信箱學號前綴"),
+            ("email_reply_deadline", "回信截止日期（如 2026-06-21）"),
         ]
 
         changed = 0
@@ -1764,13 +1765,17 @@ class ConsoleGradeSystem:
             print(f"\n✗ 寄送失敗: {e}")
 
     def _email_send_all(self):
-        """正式寄送給全班學生"""
+        """正式寄送給全班學生（依版本：最新版本已寄完則開新版本，否則補寄該版本）"""
         legacy_csv = Path.cwd() / "output" / "sent_log.csv"
 
         try:
             _, reports = self.email_service.collect_grade_report(self.current_class_id)
+            total = len(reports)
+            version, is_new = self.email_service.resolve_send_version(
+                self.current_class_id, total
+            )
             already_sent = self.email_service.load_sent_ids(
-                self.current_class_id, legacy_csv
+                self.current_class_id, version, legacy_csv
             )
             to_send = [
                 r for r in reports
@@ -1780,16 +1785,19 @@ class ConsoleGradeSystem:
             print(f"\n✗ 整理成績資料失敗: {e}")
             return
 
-        print(f"\n班級學生共 {len(reports)} 人")
-        if len(reports) - len(to_send):
-            print(f"（已寄送過 {len(reports) - len(to_send)} 人，本次自動跳過）")
-        print(f"即將寄送 {len(to_send)} 封成績通知信給學生本人。")
+        print(f"\n班級學生共 {total} 人")
+        if is_new:
+            print(f"即將寄送【新版本 V{version}】成績通知信給全班 {len(to_send)} 人。")
+        else:
+            print(f"目前版本 V{version} 尚未寄送完成，本次【補寄 V{version}】{len(to_send)} 人。")
+            if total - len(to_send):
+                print(f"（V{version} 已成功寄送 {total - len(to_send)} 人，自動跳過）")
 
         if not to_send:
             print("沒有需要寄送的學生")
             return
 
-        confirm = input("確定正式寄送？請輸入 yes: ").strip().lower()
+        confirm = input(f"確定寄送 V{version}？請輸入 yes: ").strip().lower()
         if confirm != "yes":
             print("已取消，未寄送任何信件")
             return
@@ -1801,23 +1809,24 @@ class ConsoleGradeSystem:
             print()
             result = self.email_service.send_emails(
                 self.current_class_id, sender, password,
+                version=version,
                 skip_already_sent=True,
                 legacy_csv=legacy_csv,
             )
             print(
-                f"\n寄送完成：成功 {result['success']} 封、"
+                f"\nV{version} 寄送完成：成功 {result['success']} 封、"
                 f"失敗 {result['fail']} 封、跳過 {result['skipped']} 人"
             )
             if result["fail"]:
-                print("失敗名單見「5. 查看寄送記錄」，重新執行會自動補寄")
+                print(f"失敗名單見「5. 查看寄送記錄」，重新執行會自動補寄 V{version}")
 
             self.audit_service.log(
                 self.current_user_id, "INSERT", "email_log", self.current_class_id,
                 note=(
-                    f"寄送成績通知信：成功 {result['success']} / "
+                    f"寄送成績通知信 V{version}：成功 {result['success']} / "
                     f"失敗 {result['fail']} / 跳過 {result['skipped']}"
                 ),
-                new_value=result,
+                new_value={**result, "version": version},
             )
         except Exception as e:
             print(f"\n✗ 寄送失敗: {e}")
@@ -1830,14 +1839,14 @@ class ConsoleGradeSystem:
             print("\n（尚無寄送記錄）")
             return
 
-        print(f"\n{'時間':<20}  {'學號':<11}  {'狀態':<6}  信箱 / 錯誤")
-        print("-" * 70)
+        print(f"\n{'時間':<20}  {'版本':<5}  {'學號':<11}  {'狀態':<6}  信箱 / 錯誤")
+        print("-" * 76)
         for entry in log:
             status_mark = "✓ 成功" if entry["status"] == "sent" else "✗ 失敗"
             extra = entry["detail"] if entry["status"] == "failed" else entry["email"]
             print(
-                f"{entry['created_at']:<20}  {entry['student_id']:<11}  "
-                f"{status_mark:<6}  {extra}"
+                f"{entry['created_at']:<20}  {'V' + str(entry['version']):<5}  "
+                f"{entry['student_id']:<11}  {status_mark:<6}  {extra}"
             )
 
         input("\n按 Enter 返回...")

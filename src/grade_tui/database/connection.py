@@ -167,6 +167,7 @@ class DatabaseConnection:
             ("005_add_email_log", self._apply_migration_005_add_email_log),
             ("006_add_assignment_category", self._apply_migration_006_add_assignment_category),
             ("007_expand_grade_weight_categories", self._apply_migration_007_expand_grade_weight_categories),
+            ("009_add_email_version", self._apply_migration_009_add_email_version),
         )
 
     def _apply_migration_001_add_semester_config(self) -> None:
@@ -412,6 +413,17 @@ class DatabaseConnection:
         )
         self.execute("DROP TABLE grade_weights")
         self.execute("ALTER TABLE grade_weights_new RENAME TO grade_weights")
+
+    def _apply_migration_009_add_email_version(self) -> None:
+        """email_log 加 version 欄位，讓成績通知信可分版本（V1/V2/...）重寄。
+
+        （008 已被一次性重分類腳本用作 provenance 標記，故此處跳號到 009。）
+        既有寄送記錄回填為版本 1。
+        """
+        if not self._column_exists("email_log", "version"):
+            self.execute(
+                "ALTER TABLE email_log ADD COLUMN version INTEGER NOT NULL DEFAULT 1"
+            )
 
     def _is_migration_applied(self, version: str) -> bool:
         """檢查 migration 是否已被記錄。"""

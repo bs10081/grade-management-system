@@ -8,6 +8,7 @@ from datetime import datetime, date
 import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+from openpyxl.formatting.rule import CellIsRule
 import shutil
 import sqlite3
 
@@ -367,82 +368,57 @@ class ExcelService:
             final_exam = self.grade_service.get_latest_exam(class_id, "final")
             workshop_exam = self.grade_service.get_latest_exam(class_id, "workshop")
 
-            # 累積各欄數值供底部統計列使用（col 4-10，只收數字）
-            stats_values: dict[int, list[float]] = {col: [] for col in range(4, 11)}
+            # 跨表參照用的儲存格位址（依各分頁欄數推算）
+            n_students = len(students)
+            daily_total_col = get_column_letter(4 + len(interaction_dates))  # 平時成績「總分」欄
+            ws_avg_col = get_column_letter(4 + len(worksheet_items))         # 學習單「平均」欄
+            as_avg_col = get_column_letter(4 + len(assignment_items))        # 作業「平均」欄
+            exam_max_row = n_students + 2                                    # 考試分頁「滿分」列
 
-            # 學生資料
-            for row_idx, student in enumerate(students, start=2):
-                # 平時總分
-                interaction_total = self.grade_service.get_student_interaction_score(
-                    class_id, student.id
-                )
-                # 學習單平均
-                worksheet_avg = self.grade_service.get_student_assignment_average(
-                    class_id, student.id, category="worksheet"
-                )
-                # 作業平均（只計作業類）
-                assignment_avg = self.grade_service.get_student_assignment_average(
-                    class_id, student.id, category="assignment"
-                )
-                # 期中考 / 期末考 / AI Workshop
+            # 學生資料：計算值一律改用公式，編輯原始分數即自動重算
+            for r, student in enumerate(students, start=2):
+                sheet_overview.cell(r, 1, student.student_id)
+                sheet_overview.cell(r, 2, student.department)
+                sheet_overview.cell(r, 3, student.name)
+
+                # 平時總分 / 學習單 / 作業平均 → 跨表參照各明細分頁（同列）
+                sheet_overview.cell(r, 4, f"='平時成績'!{daily_total_col}{r}")
+                sheet_overview.cell(r, 5, f"='學習單'!{ws_avg_col}{r}")
+                sheet_overview.cell(r, 6, f"='作業'!{as_avg_col}{r}")
+
+                # 期中 / 期末 / AI Workshop → 維持原始分數值（含「缺考」標記）
                 midterm_result = self.grade_service.get_student_exam_result(
                     class_id, student.id, "midterm"
+                )
+                self._write_exam_cell(
+                    sheet_overview.cell(r, 7), midterm_result, midterm_exam
                 )
                 final_result = self.grade_service.get_student_exam_result(
                     class_id, student.id, "final"
                 )
+                self._write_exam_cell(
+                    sheet_overview.cell(r, 8), final_result, final_exam
+                )
                 workshop_result = self.grade_service.get_student_exam_result(
                     class_id, student.id, "workshop"
                 )
-
-                semester_score = self._calculate_semester_score(
-                    class_id, student.id, weights
-                )
-
-                # 寫入資料
-                sheet_overview.cell(row_idx, 1, student.student_id)
-                sheet_overview.cell(row_idx, 2, student.department)
-                sheet_overview.cell(row_idx, 3, student.name)
-
-                sheet_overview.cell(row_idx, 4, round(interaction_total, 2))
-                stats_values[4].append(interaction_total)
-
-                if worksheet_avg is not None:
-                    sheet_overview.cell(row_idx, 5, round(worksheet_avg, 2))
-                    stats_values[5].append(worksheet_avg)
-
-                if assignment_avg is not None:
-                    sheet_overview.cell(row_idx, 6, round(assignment_avg, 2))
-                    stats_values[6].append(assignment_avg)
-
                 self._write_exam_cell(
-                    sheet_overview.cell(row_idx, 7), midterm_result, midterm_exam
+                    sheet_overview.cell(r, 9), workshop_result, workshop_exam
                 )
-                if midterm_result is not None:
-                    stats_values[7].append(midterm_result.score)
 
-                self._write_exam_cell(
-                    sheet_overview.cell(row_idx, 8), final_result, final_exam
+                # 學期成績 → 六類別百分制加權（分母只計班上有的類別）
+                sheet_overview.cell(
+                    r, 10, self._semester_total_formula(r, exam_max_row)
                 )
-                if final_result is not None:
-                    stats_values[8].append(final_result.score)
 
-                self._write_exam_cell(
-                    sheet_overview.cell(row_idx, 9), workshop_result, workshop_exam
+            if students:
+                # 不及格紅字改用條件式格式（值由公式決定，寫入時未知）
+                sheet_overview.conditional_formatting.add(
+                    f"J2:J{n_students + 1}",
+                    CellIsRule(operator="lessThan", formula=["60"], font=FAIL_FONT),
                 )
-                if workshop_result is not None:
-                    stats_values[9].append(workshop_result.score)
-
-                if semester_score is not None:
-                    cell = sheet_overview.cell(row_idx, 10, round(semester_score, 2))
-                    if semester_score < 60:
-                        cell.font = FAIL_FONT
-                    stats_values[10].append(semester_score)
-
-            # 底部統計列（平均/最高/最低/有成績人數）
-            self._append_overview_statistics(
-                sheet_overview, len(students), stats_values
-            )
+                # 底部統計列（平均/最高/最低/有成績人數）→ 公式
+                self._append_overview_statistics(sheet_overview, n_students)
 
             # === Sheet 2: 平時成績 ===
             sheet_daily = workbook.create_sheet("平時成績")
@@ -482,10 +458,14 @@ class ExcelService:
                         sheet_daily.cell(row_idx, col_idx, daily_interactions[interaction_date])
                     col_idx += 1
 
-                interaction_total = self.grade_service.get_student_interaction_score(
-                    class_id, student.id
-                )
-                sheet_daily.cell(row_idx, col_idx, round(interaction_total, 2))
+                # 總分 → SUM 公式（編輯各日分數即重算；無日期欄時填 0）
+                if interaction_dates:
+                    last_date_col = get_column_letter(3 + len(interaction_dates))
+                    sheet_daily.cell(
+                        row_idx, col_idx, f"=SUM(D{row_idx}:{last_date_col}{row_idx})"
+                    )
+                else:
+                    sheet_daily.cell(row_idx, col_idx, 0)
 
             # === Sheet 3: 作業（只列作業類）===
             sheet_assignments = self._write_assignment_category_sheet(
@@ -532,6 +512,15 @@ class ExcelService:
                     sheet_exams.cell(row_idx, 6), workshop_result, workshop_exam
                 )
 
+            # 「滿分」列：供總覽學期成績公式把原始分換算百分比（不存在的考試留空）
+            sheet_exams.cell(exam_max_row, 1, "滿分").font = Font(bold=True)
+            if midterm_exam:
+                sheet_exams.cell(exam_max_row, 4, midterm_exam.max_score)
+            if final_exam:
+                sheet_exams.cell(exam_max_row, 5, final_exam.max_score)
+            if workshop_exam:
+                sheet_exams.cell(exam_max_row, 6, workshop_exam.max_score)
+
             # === Sheet 5: 出缺席 ===
             sheet_attendance = workbook.create_sheet("出缺席")
 
@@ -549,10 +538,29 @@ class ExcelService:
                 sheet_attendance.cell(row_idx, 4, attendance["absent_count"])
                 sheet_attendance.cell(row_idx, 5, attendance["late_count"])
 
+            # === Sheet 6: 設定（六類別權重；總覽學期成績公式參照 ' 設定'!$B$2:$B$7）===
+            sheet_settings = workbook.create_sheet("設定")
+            sheet_settings.cell(1, 1, "項目")
+            sheet_settings.cell(1, 2, "權重")
+            weight_rows = [
+                ("平時(互動)", "interaction", bool(interaction_dates)),
+                ("學習單", "worksheet", bool(worksheet_items)),
+                ("作業", "assignment", bool(assignment_items)),
+                ("期中考", "midterm", midterm_exam is not None),
+                ("期末考", "final", final_exam is not None),
+                ("AI Workshop", "workshop", workshop_exam is not None),
+            ]
+            for offset, (label, key, present) in enumerate(weight_rows):
+                row_idx = 2 + offset
+                sheet_settings.cell(row_idx, 1, label)
+                # 班上有該類別才寫權重；留空＝不存在 → 學期成績分母會排除該類
+                if present:
+                    sheet_settings.cell(row_idx, 2, float(weights.get(key, 0.0)))
+
             # 套用基本樣式（粗體表頭、欄寬、凍結窗格）
             for worksheet in (
                 sheet_overview, sheet_daily, sheet_assignments,
-                sheet_worksheets, sheet_exams, sheet_attendance,
+                sheet_worksheets, sheet_exams, sheet_attendance, sheet_settings,
             ):
                 self._style_grade_sheet(worksheet)
 
@@ -574,12 +582,20 @@ class ExcelService:
     def _write_assignment_category_sheet(
         self, workbook, title, students, class_id, items, category
     ):
-        """建立一張作業/學習單分頁：逐項分數（未繳標黃底）＋該類別平均。"""
+        """建立一張作業/學習單分頁：逐項分數（未繳標黃底）＋該類別加權平均公式。
+
+        資料列下方加「滿分」「權重」兩列供平均公式參照；缺交（未繳）由 IFERROR 視為 0，
+        對齊服務層 SUM(COALESCE(score/max*100,0)*weight)/SUM(weight) 的算法。
+        """
         sheet = workbook.create_sheet(title)
 
         headers = ["學號", "系級", "姓名"] + [a.name for a in items] + ["平均"]
         for col_idx, header in enumerate(headers, start=1):
             sheet.cell(1, col_idx, header)
+
+        avg_col = 4 + len(items)
+        max_row = len(students) + 2
+        weight_row = len(students) + 3
 
         for row_idx, student in enumerate(students, start=2):
             sheet.cell(row_idx, 1, student.student_id)
@@ -600,13 +616,62 @@ class ExcelService:
                     cell.fill = MISSING_FILL
                 col_idx += 1
 
-            avg = self.grade_service.get_student_assignment_average(
-                class_id, student.id, category=category
-            )
-            if avg is not None:
-                sheet.cell(row_idx, col_idx, round(avg, 2))
+            if items:
+                sheet.cell(
+                    row_idx, avg_col,
+                    self._category_average_formula(
+                        row_idx, len(items), max_row, weight_row
+                    ),
+                )
+
+        # 滿分 / 權重 輔助列（供平均公式參照）
+        if items:
+            sheet.cell(max_row, 1, "滿分").font = Font(bold=True)
+            sheet.cell(weight_row, 1, "權重").font = Font(bold=True)
+            for offset, a in enumerate(items):
+                col = 4 + offset
+                sheet.cell(max_row, col, float(a.max_score))
+                sheet.cell(weight_row, col, float(a.weight))
 
         return sheet
+
+    @staticmethod
+    def _category_average_formula(
+        r: int, n_items: int, max_row: int, weight_row: int
+    ) -> str:
+        """作業/學習單加權平均公式：逐項純量相加（最大化試算表相容性）。
+
+        缺交（未繳）以「純量」IFERROR 視為 0；分母為各題權重和。刻意不在 SUMPRODUCT
+        內對「範圍」套 IFERROR——Excel（部分情況需陣列輸入）與 Numbers 都不會逐格
+        展開，會把整段算成 0。
+        """
+        first = get_column_letter(4)
+        last = get_column_letter(3 + n_items)
+        weight_sum = f"SUM(${first}${weight_row}:${last}${weight_row})"
+        terms = "+".join(
+            f"IFERROR({c}{r}/{c}${max_row}*100,0)*{c}${weight_row}"
+            for c in (get_column_letter(4 + i) for i in range(n_items))
+        )
+        return f'=IF({weight_sum}=0,"",({terms})/{weight_sum})'
+
+    @staticmethod
+    def _semester_total_formula(r: int, exam_max_row: int) -> str:
+        """總覽學期成績公式：六類別百分制加權，分母只計班上有的類別（缺考/缺交算 0）。
+
+        D=平時總分（原始點數直接 0-100），E=學習單%，F=作業%，
+        G/H/I=期中/期末/Workshop 原始分（除以考試滿分列換算百分比）。
+        """
+        numerator = (
+            f"IFERROR(D{r}*'設定'!$B$2,0)"
+            f"+IFERROR(E{r}*'設定'!$B$3,0)"
+            f"+IFERROR(F{r}*'設定'!$B$4,0)"
+            f"+IFERROR(G{r}/'考試'!$D${exam_max_row}*100*'設定'!$B$5,0)"
+            f"+IFERROR(H{r}/'考試'!$E${exam_max_row}*100*'設定'!$B$6,0)"
+            f"+IFERROR(I{r}/'考試'!$F${exam_max_row}*100*'設定'!$B$7,0)"
+        )
+        # SUM 自動忽略空白（不存在的類別）與 0 權重一致計入分母，等同 with_total 的 total_weight
+        denom = "SUM('設定'!$B$2:$B$7)"
+        return f'=IF({denom}=0,"",({numerator})/{denom})'
 
     # 個別考試的及格線：原始分數 < 此值標紅字（不論滿分多少）。
     # 注意：學期總成績仍以百分制加權計算，故高滿分考試可能「個別及格、卻拉低總分」。
@@ -626,28 +691,28 @@ class ExcelService:
         # 班上沒有該考試 → 留白
 
     @staticmethod
-    def _append_overview_statistics(
-        sheet,
-        data_row_count: int,
-        stats_values: dict[int, list[float]]
-    ) -> None:
-        """在總覽資料列下方加 平均/最高/最低/有成績人數 統計列（粗體、頂部框線）。"""
-        stats_rows = [
-            ("平均", lambda values: round(sum(values) / len(values), 2)),
-            ("最高", lambda values: round(max(values), 2)),
-            ("最低", lambda values: round(min(values), 2)),
-            ("有成績人數", len),
-        ]
+    def _append_overview_statistics(sheet, data_row_count: int) -> None:
+        """在總覽資料列下方加 平均/最高/最低/有成績人數 統計列（公式、粗體、頂部框線）。
 
-        start_row = data_row_count + 2  # 資料佔 row 2 ~ N+1，統計緊接其後
-        for offset, (label, aggregate) in enumerate(stats_rows):
+        AVERAGE/MAX/MIN/COUNT 會自動忽略文字（缺考）與空白，等同原本只統計數值的行為。
+        """
+        last_data_row = data_row_count + 1  # 資料佔 row 2 ~ N+1
+        start_row = data_row_count + 2      # 統計列緊接其後
+        stats_rows = [
+            ("平均", lambda rng: f'=IFERROR(AVERAGE({rng}),"")', True),
+            ("最高", lambda rng: f'=IFERROR(MAX({rng}),"")', False),
+            ("最低", lambda rng: f'=IFERROR(MIN({rng}),"")', False),
+            ("有成績人數", lambda rng: f"=COUNT({rng})", False),
+        ]
+        for offset, (label, make_formula, is_avg) in enumerate(stats_rows):
             row_idx = start_row + offset
             sheet.cell(row_idx, 1, label)
-            for col, values in stats_values.items():
-                if values:
-                    cell = sheet.cell(row_idx, col, aggregate(values))
-                    if label == "平均":
-                        cell.number_format = "0.00"
+            for col in range(4, 11):
+                letter = get_column_letter(col)
+                rng = f"{letter}2:{letter}{last_data_row}"
+                cell = sheet.cell(row_idx, col, make_formula(rng))
+                if is_avg:
+                    cell.number_format = "0.00"
             for col in range(1, 11):
                 cell = sheet.cell(row_idx, col)
                 cell.font = STATS_FONT

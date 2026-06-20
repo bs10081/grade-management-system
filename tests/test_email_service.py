@@ -109,11 +109,65 @@ def test_render_email_body_with_missing_items(email_service, db):
     body_with = email_service.render_email_body(class_info, reports[0])
     body_without = email_service.render_email_body(class_info, reports[1])
 
-    assert "第一部分成績明細" in body_with
+    assert "成績明細" in body_with
     assert "・HW1：9 / 10" in body_with
     assert "【期中考】100 / 120" in body_with
     assert "・HW1：未繳交" in body_without
     assert "【期中考】缺考" in body_without
+
+
+def test_render_email_body_six_categories(email_service, db):
+    """信件分出【學習單】【作業成績】兩段，並列出期中/期末/AI Workshop 三考試"""
+    grade_service = GradeService(db)
+
+    hw = grade_service.create_assignment(1, "閱讀心得", 100.0)
+    grade_service.record_assignment_score(hw.id, 1, 88.0, 1)
+    ws = grade_service.create_assignment(1, "學習單一", 10.0)
+    db.execute("UPDATE assignments SET category='worksheet' WHERE id=?", (ws.id,))
+    grade_service.record_assignment_score(ws.id, 1, 9.0, 1)
+
+    midterm = grade_service.create_exam(1, "期中考", "midterm", 120.0)
+    grade_service.record_exam_score(midterm.id, 1, 79.0, 1)
+    final = grade_service.create_exam(1, "期末考", "final", 134.0)  # 學生 1 缺考
+    workshop = grade_service.create_exam(1, "AI Workshop", "workshop", 100.0)
+    grade_service.record_exam_score(workshop.id, 1, 66.0, 1)
+
+    class_info, reports = email_service.collect_grade_report(1)
+    body = email_service.render_email_body(class_info, reports[0])
+
+    assert "【學習單】" in body and "・學習單一：9 / 10" in body
+    assert "【作業成績】" in body and "・閱讀心得：88 / 100" in body
+    assert "【期中考】79 / 120" in body
+    assert "【期末考】缺考" in body          # 班上有期末考但學生缺考
+    assert "【AI Workshop】66 / 100" in body
+
+
+def test_render_email_body_reply_deadline(email_service, db):
+    """設定 email_reply_deadline 後 footer 顯示該日期；未設定則沿用「一週內」措辭"""
+    grade_service = GradeService(db)
+    midterm = grade_service.create_exam(1, "期中考", "midterm", 100.0)
+    grade_service.record_exam_score(midterm.id, 1, 80.0, 1)
+
+    class_info, reports = email_service.collect_grade_report(1)
+
+    # 未設定 → 舊措辭
+    body_default = email_service.render_email_body(class_info, reports[0])
+    assert "請於收到此信一週內回信與助教聯繫。" in body_default
+
+    # 設定後 → 顯示日期、不再出現「一週內」
+    email_service.set_setting("email_reply_deadline", "2026-06-21")
+    deadline = email_service.get_settings()["email_reply_deadline"]
+    body = email_service.render_email_body(class_info, reports[0], deadline)
+    assert "請於 2026-06-21 前回信與助教聯繫。" in body
+    assert "一週內" not in body
+
+
+def test_write_previews_uses_reply_deadline(email_service, tmp_path):
+    """預覽檔套用 email_reply_deadline 設定"""
+    email_service.set_setting("email_reply_deadline", "2026-06-21")
+    preview_dir, _ = email_service.write_previews(1, tmp_path / "p")
+    text = (preview_dir / "113213001_甲生.txt").read_text(encoding="utf-8")
+    assert "請於 2026-06-21 前回信與助教聯繫。" in text
 
 
 def test_write_previews_creates_files(email_service, tmp_path):
@@ -200,6 +254,44 @@ def test_get_send_log_order_and_limit(email_service):
     assert len(log) == 3
     assert log[0]["student_id"] == "113213004"  # 最新在前
     assert all(entry["student_id"] != "999999999" for entry in log)
+
+
+# ========== 版本化寄送 ==========
+
+def test_resolve_send_version_new_and_resume(email_service):
+    """最新版本寄完→開新版本；未寄完→沿用補寄（班上 2 人）"""
+    assert email_service.resolve_send_version(1, 2) == (1, True)   # 尚無寄送
+
+    email_service.log_send(1, "113213001", "a@x", "sent", version=1)
+    assert email_service.resolve_send_version(1, 2) == (1, False)  # V1 只寄 1 人
+
+    email_service.log_send(1, "113213002", "b@x", "sent", version=1)
+    assert email_service.resolve_send_version(1, 2) == (2, True)   # V1 完成→V2
+
+
+def test_load_sent_ids_scoped_to_version(email_service):
+    """已寄清單只看指定版本"""
+    email_service.log_send(1, "113213001", "a@x", "sent", version=1)
+    assert email_service.load_sent_ids(1, 1) == {"113213001"}
+    assert email_service.load_sent_ids(1, 2) == set()  # V2 尚未寄
+
+
+def test_send_emails_new_version_resends_everyone(email_service, mock_smtp):
+    """核心修復：同版本去重、跨版本可重寄；每次寄送都有版本記錄"""
+    r1 = email_service.send_emails(1, "ta@x", "pw", version=1, progress=None)
+    assert r1 == {"success": 2, "fail": 0, "skipped": 0}
+
+    # 同版本再寄 → 全跳過
+    r1b = email_service.send_emails(1, "ta@x", "pw", version=1, progress=None)
+    assert r1b["success"] == 0 and r1b["skipped"] == 2
+
+    # 新版本 V2 → 兩人都重新寄出
+    r2 = email_service.send_emails(1, "ta@x", "pw", version=2, progress=None)
+    assert r2 == {"success": 2, "fail": 0, "skipped": 0}
+
+    # email_log 同時保有 V1、V2 記錄供審查
+    versions = {entry["version"] for entry in email_service.get_send_log(1)}
+    assert versions == {1, 2}
 
 
 def test_get_smtp_credentials_from_env(monkeypatch):

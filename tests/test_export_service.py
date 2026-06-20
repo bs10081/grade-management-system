@@ -358,71 +358,67 @@ def test_create_grade_excel_multi_sheets(excel_service, db, tmp_path):
     # 讀取 Excel 驗證結構
     workbook = openpyxl.load_workbook(excel_path)
 
-    # 驗證工作表數量和名稱（含新增的「學習單」分頁）
-    assert len(workbook.sheetnames) == 6
-    assert "總覽" in workbook.sheetnames
-    assert "平時成績" in workbook.sheetnames
-    assert "作業" in workbook.sheetnames
-    assert "學習單" in workbook.sheetnames
-    assert "考試" in workbook.sheetnames
-    assert "出缺席" in workbook.sheetnames
+    # 驗證工作表數量和名稱（含「學習單」與「設定」分頁，共 7 張）
+    assert len(workbook.sheetnames) == 7
+    for name in ("總覽", "平時成績", "作業", "學習單", "考試", "出缺席", "設定"):
+        assert name in workbook.sheetnames
 
-    # === 驗證總覽工作表（10 欄：…平時總分, 學習單, 作業平均, 期中, 期末, AI Workshop, 學期成績）===
+    # === 總覽工作表（計算欄改為公式）===
     sheet_overview = workbook["總覽"]
-    assert sheet_overview.cell(1, 1).value == "學號"
     assert sheet_overview.cell(1, 4).value == "平時總分"
     assert sheet_overview.cell(1, 5).value == "學習單"
     assert sheet_overview.cell(1, 6).value == "作業平均"
-    assert sheet_overview.cell(1, 7).value == "期中考"
-    assert sheet_overview.cell(1, 8).value == "期末考"
-    assert sheet_overview.cell(1, 9).value == "AI Workshop"
     assert sheet_overview.cell(1, 10).value == "學期成績"
 
-    # 驗證學生資料
     assert sheet_overview.cell(2, 1).value == "113213001"
     assert sheet_overview.cell(2, 3).value == "測試學生"
-    assert sheet_overview.cell(2, 4).value == 8.0  # 平時總分 (5+3)
-    assert sheet_overview.cell(2, 5).value is None  # 學習單（本測試無學習單）
-    assert sheet_overview.cell(2, 6).value == 95.0  # 作業平均
-    assert sheet_overview.cell(2, 7).value == 85.0  # 期中考
-    assert sheet_overview.cell(2, 8).value == 90.0  # 期末考
+    # 平時總分/學習單/作業平均 → 跨表參照（2 日期→總分在 F；無學習單→平均在 D；1 作業→平均在 E）
+    assert sheet_overview.cell(2, 4).value == "='平時成績'!F2"
+    assert sheet_overview.cell(2, 5).value == "='學習單'!D2"
+    assert sheet_overview.cell(2, 6).value == "='作業'!E2"
+    assert sheet_overview.cell(2, 7).value == 85.0  # 期中考仍為原始值
+    assert sheet_overview.cell(2, 8).value == 90.0  # 期末考原始值
+    total_formula = sheet_overview.cell(2, 10).value
+    assert total_formula.startswith("=IF(")
+    assert "IFERROR(D2*'設定'!$B$2,0)" in total_formula
+    assert "SUM('設定'!$B$2:$B$7)" in total_formula
 
-    # 驗證學期成績計算
-    # (8*10 + 95*30 + 85*30 + 90*30) / 100 = (80 + 2850 + 2550 + 2700) / 100 = 81.8
-    expected_semester = (8.0 * 10.0 + 95.0 * 30.0 + 85.0 * 30.0 + 90.0 * 30.0) / 100.0
-    assert abs(sheet_overview.cell(2, 10).value - expected_semester) < 0.01
-
-    # === 驗證平時成績工作表 ===
+    # === 平時成績工作表（總分改 SUM 公式）===
     sheet_daily = workbook["平時成績"]
-    assert sheet_daily.cell(1, 1).value == "學號"
     assert sheet_daily.cell(1, 4).value == "2/24"
-    assert sheet_daily.cell(1, 5).value == "3/3"
     assert sheet_daily.cell(1, 6).value == "總分"
+    assert sheet_daily.cell(2, 4).value == 5.0  # 原始日分數
+    assert sheet_daily.cell(2, 5).value == 3.0
+    assert sheet_daily.cell(2, 6).value == "=SUM(D2:E2)"
 
-    assert sheet_daily.cell(2, 1).value == "113213001"
-    assert sheet_daily.cell(2, 4).value == 5.0  # 2/24
-    assert sheet_daily.cell(2, 5).value == 3.0  # 3/3
-    assert sheet_daily.cell(2, 6).value == 8.0  # 總分
-
-    # === 驗證作業工作表 ===
+    # === 作業工作表（滿分/權重輔助列、平均公式）===
     sheet_assignments = workbook["作業"]
-    assert sheet_assignments.cell(1, 1).value == "學號"
     assert sheet_assignments.cell(1, 4).value == "測試作業"
     assert sheet_assignments.cell(1, 5).value == "平均"
+    assert sheet_assignments.cell(2, 4).value == 95.0  # 原始分數
+    avg_formula = sheet_assignments.cell(2, 5).value
+    assert avg_formula.startswith("=IF(SUM(")
+    assert "IFERROR(D2/D$3*100,0)*D$4" in avg_formula  # 逐項純量、無陣列
+    assert sheet_assignments.cell(3, 1).value == "滿分"
+    assert sheet_assignments.cell(3, 4).value == 100.0
+    assert sheet_assignments.cell(4, 1).value == "權重"
+    assert sheet_assignments.cell(4, 4).value == 1.0
 
-    assert sheet_assignments.cell(2, 1).value == "113213001"
-    assert sheet_assignments.cell(2, 4).value == 95.0  # 測試作業
-    assert sheet_assignments.cell(2, 5).value == 95.0  # 平均
-
-    # === 驗證考試工作表 ===
+    # === 考試工作表（滿分列）===
     sheet_exams = workbook["考試"]
-    assert sheet_exams.cell(1, 1).value == "學號"
-    assert sheet_exams.cell(1, 4).value == "期中考"
-    assert sheet_exams.cell(1, 5).value == "期末考"
+    assert sheet_exams.cell(2, 4).value == 85.0
+    assert sheet_exams.cell(2, 5).value == 90.0
+    assert sheet_exams.cell(3, 1).value == "滿分"
+    assert sheet_exams.cell(3, 4).value == 100.0  # 期中滿分
+    assert sheet_exams.cell(3, 5).value == 100.0  # 期末滿分
 
-    assert sheet_exams.cell(2, 1).value == "113213001"
-    assert sheet_exams.cell(2, 4).value == 85.0  # 期中考
-    assert sheet_exams.cell(2, 5).value == 90.0  # 期末考
+    # === 設定工作表（六類別權重；不存在類別留空）===
+    sheet_settings = workbook["設定"]
+    assert sheet_settings.cell(2, 1).value == "平時(互動)"
+    assert sheet_settings.cell(2, 2).value == 10.0
+    assert sheet_settings.cell(4, 2).value == 30.0  # 作業
+    assert sheet_settings.cell(3, 2).value is None  # 無學習單 → 留空
+    assert sheet_settings.cell(7, 2).value is None  # 無 AI Workshop → 留空
 
     workbook.close()
 
@@ -456,16 +452,15 @@ def test_create_grade_excel_normalizes_exam_scores_for_semester_total(
     sheet_overview = workbook["總覽"]
     sheet_exams = workbook["考試"]
 
-    assert sheet_overview.cell(2, 7).value == 101.0  # 期中考（col 7）
+    assert sheet_overview.cell(2, 7).value == 101.0  # 期中考原始值（col 7）
     assert sheet_exams.cell(2, 4).value == 101.0
 
-    expected_semester = (
-        8.0 * 10.0 +
-        95.0 * 30.0 +
-        (101.0 / 120.0 * 100.0) * 30.0 +
-        90.0 * 30.0
-    ) / 100.0
-    assert abs(sheet_overview.cell(2, 10).value - expected_semester) < 0.01
+    # 考試「滿分」列（N=1 → row 3）= 120，供總分公式換算百分比
+    assert sheet_exams.cell(3, 1).value == "滿分"
+    assert sheet_exams.cell(3, 4).value == 120.0
+    # 學期成績為公式：期中以 G2/'考試'!$D$3*100 換算百分制（非直接用原始 101）
+    total_formula = sheet_overview.cell(2, 10).value
+    assert "IFERROR(G2/'考試'!$D$3*100*'設定'!$B$5,0)" in total_formula
 
     workbook.close()
 
@@ -597,10 +592,15 @@ def test_create_grade_excel_red_font_for_failing_scores(
     assert sheet_overview.cell(3, 7).value == 59.0
     assert sheet_overview.cell(3, 7).font.color.rgb == "FFFF0000"
 
-    # 學期成績仍以百分制計：學生 1 = 50% < 60 → 紅字（個別考試及格、總分卻不及格的刻意分歧）
-    semester_cell = sheet_overview.cell(2, 10)
-    assert semester_cell.value == 50.0
-    assert semester_cell.font.color.rgb == "FFFF0000"
+    # 學期成績改為公式（值由 Excel 重算）；<60 不及格改用條件式格式（非寫入時字型）
+    assert sheet_overview.cell(2, 10).value.startswith("=IF(")
+    found = False
+    for cf in sheet_overview.conditional_formatting:
+        if str(cf.sqref) == "J2:J3":  # 兩位學生 → 資料列 2-3
+            for rule in cf.rules:
+                if rule.operator == "lessThan" and rule.formula == ["60"]:
+                    found = True
+    assert found, "學期成績欄應有 <60 的條件式格式"
     workbook.close()
 
 
@@ -627,11 +627,11 @@ def test_create_grade_excel_overview_statistics(excel_service, db, tmp_path):
     assert sheet.cell(6, 1).value == "最低"
     assert sheet.cell(7, 1).value == "有成績人數"
 
-    # 期中欄（col 7）的統計值
-    assert sheet.cell(4, 7).value == 85.0
-    assert sheet.cell(5, 7).value == 90.0
-    assert sheet.cell(6, 7).value == 80.0
-    assert sheet.cell(7, 7).value == 2
+    # 期中欄（col 7）的統計改為公式（資料列 2-3）
+    assert sheet.cell(4, 7).value == '=IFERROR(AVERAGE(G2:G3),"")'
+    assert sheet.cell(5, 7).value == '=IFERROR(MAX(G2:G3),"")'
+    assert sheet.cell(6, 7).value == '=IFERROR(MIN(G2:G3),"")'
+    assert sheet.cell(7, 7).value == "=COUNT(G2:G3)"
 
     # 樣式：粗體、平均列數字格式
     assert sheet.cell(4, 1).font.bold is True
@@ -659,11 +659,12 @@ def test_create_grade_excel_worksheet_and_workshop_columns(excel_service, db, tm
 
     workbook = openpyxl.load_workbook(excel_path)
     ov = workbook["總覽"]
-    assert ov.cell(1, 5).value == "學習單" and ov.cell(2, 5).value == 88.0
-    assert ov.cell(1, 6).value == "作業平均" and ov.cell(2, 6).value == 77.0
+    # 學習單/作業平均 → 跨表參照公式（各 1 項 → 平均在 E）；AI Workshop 為原始考試值
+    assert ov.cell(1, 5).value == "學習單" and ov.cell(2, 5).value == "='學習單'!E2"
+    assert ov.cell(1, 6).value == "作業平均" and ov.cell(2, 6).value == "='作業'!E2"
     assert ov.cell(1, 9).value == "AI Workshop" and ov.cell(2, 9).value == 66.0
 
-    # 學習單分頁存在且列出該項
+    # 學習單分頁存在且列出該項（原始分數仍為值）
     assert "學習單" in workbook.sheetnames
     assert workbook["學習單"].cell(1, 4).value == "學習單一"
     assert workbook["學習單"].cell(2, 4).value == 88.0
@@ -674,4 +675,20 @@ def test_create_grade_excel_worksheet_and_workshop_columns(excel_service, db, tm
     # 考試分頁含 AI Workshop 欄
     assert workbook["考試"].cell(1, 6).value == "AI Workshop"
     assert workbook["考試"].cell(2, 6).value == 66.0
+    workbook.close()
+
+
+def test_create_grade_excel_empty_class_no_crash(excel_service, db, tmp_path):
+    """空班級（0 學生）仍產生 7 張工作表且不報錯（區間公式/條件式格式以 if students 跳過）"""
+    db.execute(
+        "INSERT INTO classes (name, year, semester, created_by) VALUES ('空班', 2026, 2, 1)"
+    )
+
+    excel_path = tmp_path / "empty.xlsx"
+    result = excel_service.create_grade_excel(2, excel_path)
+    assert result["exported_count"] == 0
+
+    workbook = openpyxl.load_workbook(excel_path)
+    assert len(workbook.sheetnames) == 7
+    assert workbook["總覽"].cell(2, 1).value is None  # 無資料列
     workbook.close()

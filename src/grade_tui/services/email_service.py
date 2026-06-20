@@ -27,6 +27,7 @@ SETTING_DEFAULTS = {
     "email_domain": "ncnu.edu.tw",
     "email_prefix": "s",
     "email_smtp_user": "",
+    "email_reply_deadline": "",
 }
 
 SETTING_DESCRIPTIONS = {
@@ -35,6 +36,7 @@ SETTING_DESCRIPTIONS = {
     "email_domain": "學生信箱網域",
     "email_prefix": "學生信箱學號前綴",
     "email_smtp_user": "SMTP 寄件帳號（完整 email）",
+    "email_reply_deadline": "回信截止日期（顯示於信件結尾，如 2026-06-21）",
 }
 
 
@@ -123,43 +125,64 @@ class EmailService:
         }
 
         assignments = self.grade_service.get_class_assignments(class_id)
-        midterm_exam = self.grade_service.get_latest_exam(class_id, "midterm")
+        assignment_items = [a for a in assignments if a.category == "assignment"]
+        worksheet_items = [a for a in assignments if a.category == "worksheet"]
+
+        # 班上實際存在的考試（依序：期中、期末、AI Workshop）
+        exam_defs = []
+        for exam_type, label in (
+            ("midterm", "期中考"),
+            ("final", "期末考"),
+            ("workshop", "AI Workshop"),
+        ):
+            exam = self.grade_service.get_latest_exam(class_id, exam_type)
+            if exam:
+                exam_defs.append((exam_type, label, exam.max_score))
 
         reports = []
         for student in self.student_service.get_class_students(class_id):
             assignment_scores = self.grade_service.get_student_assignment_scores(
                 class_id, student.id
             )
-            midterm_result = self.grade_service.get_student_exam_result(
-                class_id, student.id, "midterm"
-            )
+            exams = []
+            for exam_type, label, max_score in exam_defs:
+                result = self.grade_service.get_student_exam_result(
+                    class_id, student.id, exam_type
+                )
+                exams.append(
+                    (label, result.score if result else None, max_score)
+                )
             reports.append({
                 "student": student,
                 "email": self.student_email(student.student_id),
                 "interaction_total": self.grade_service.get_student_interaction_score(
                     class_id, student.id
                 ),
+                "worksheets": [
+                    (a.name, assignment_scores.get(a.name), a.max_score)
+                    for a in worksheet_items
+                ],
                 "assignments": [
                     (a.name, assignment_scores.get(a.name), a.max_score)
-                    for a in assignments
+                    for a in assignment_items
                 ],
-                "midterm": (
-                    (midterm_result.score, midterm_result.max_score)
-                    if midterm_result
-                    else (None, midterm_exam.max_score if midterm_exam else None)
-                ),
+                "exams": exams,
             })
         return class_info, reports
 
     @staticmethod
-    def render_email_body(class_info: dict, report: dict) -> str:
-        """產生單一學生的信件內文（純文字、原始成績不換算）。"""
+    def render_email_body(class_info: dict, report: dict, reply_deadline: str = "") -> str:
+        """產生單一學生的信件內文（純文字、原始成績不換算）。
+
+        reply_deadline 為回信截止日（來自 email_reply_deadline 設定）；留空則沿用
+        「收到此信一週內」的舊措辭。
+        """
         student = report["student"]
         lines = [
             f"{student.name} 同學您好：",
             "",
             f"以下是您目前在「{class_info['name']}」"
-            f"（{class_info['year']} 學年第 {class_info['semester']} 學期）的第一部分成績明細，",
+            f"（{class_info['year']} 學年第 {class_info['semester']} 學期）的成績明細，",
             "皆為原始分數，請核對是否相符。",
             "",
             "─" * 36,
@@ -168,28 +191,39 @@ class EmailService:
             "─" * 36,
             "",
             f"【課堂互動】次數：{report['interaction_total']:g}",
-            "",
-            "【作業成績】",
         ]
 
-        for name, score, max_score in report["assignments"]:
-            score_text = f"{score:g} / {max_score:g}" if score is not None else "未繳交"
-            lines.append(f"  ・{name}：{score_text}")
+        def _item_section(title, items):
+            section = ["", title]
+            for name, score, max_score in items:
+                score_text = (
+                    f"{score:g} / {max_score:g}" if score is not None else "未繳交"
+                )
+                section.append(f"  ・{name}：{score_text}")
+            return section
 
-        midterm_score, midterm_max = report["midterm"]
-        lines.append("")
-        if midterm_max is not None:
-            midterm_text = (
-                f"{midterm_score:g} / {midterm_max:g}"
-                if midterm_score is not None
-                else "缺考"
-            )
-            lines.append(f"【期中考】{midterm_text}")
+        if report["worksheets"]:
+            lines += _item_section("【學習單】", report["worksheets"])
+        if report["assignments"]:
+            lines += _item_section("【作業成績】", report["assignments"])
 
+        if report["exams"]:
+            lines.append("")
+            for label, score, max_score in report["exams"]:
+                score_text = (
+                    f"{score:g} / {max_score:g}" if score is not None else "缺考"
+                )
+                lines.append(f"【{label}】{score_text}")
+
+        deadline_line = (
+            f"若對以上成績有疑問，請於 {reply_deadline} 前回信與助教聯繫。"
+            if reply_deadline
+            else "若對以上成績有疑問，請於收到此信一週內回信與助教聯繫。"
+        )
         lines += [
             "",
             "─" * 36,
-            "若對以上成績有疑問，請於收到此信一週內回信與助教聯繫。",
+            deadline_line,
             "此信件由系統自動寄送。",
         ]
         return "\n".join(lines)
@@ -199,15 +233,16 @@ class EmailService:
         class_info: dict,
         report: dict,
         sender_addr: str,
-        override_recipient: Optional[str] = None
+        override_recipient: Optional[str] = None,
+        reply_deadline: str = ""
     ) -> EmailMessage:
         """組裝單封信件。"""
         student = report["student"]
         msg = EmailMessage()
-        msg["Subject"] = f"「{class_info['name']}」第一部分成績明細通知 - {student.name}"
+        msg["Subject"] = f"「{class_info['name']}」成績明細通知 - {student.name}"
         msg["From"] = formataddr((f"{class_info['name']}課程助教", sender_addr))
         msg["To"] = override_recipient or report["email"]
-        msg.set_content(self.render_email_body(class_info, report))
+        msg.set_content(self.render_email_body(class_info, report, reply_deadline))
         return msg
 
     # ========== 寄送記錄 ==========
@@ -215,17 +250,19 @@ class EmailService:
     def load_sent_ids(
         self,
         class_id: int,
+        version: int,
         legacy_csv: Optional[Path] = None
     ) -> set[str]:
-        """取得已成功寄送的學號集合（DB 記錄 ∪ legacy CSV）。"""
+        """取得「指定版本」已成功寄送的學號集合（同版本去重；V1 併入 legacy CSV）。"""
         rows = self.db.fetchall(
-            "SELECT DISTINCT student_id FROM email_log WHERE class_id = ? AND status = 'sent'",
-            (class_id,)
+            "SELECT DISTINCT student_id FROM email_log "
+            "WHERE class_id = ? AND version = ? AND status = 'sent'",
+            (class_id, version)
         )
         sent = {row["student_id"] for row in rows}
 
-        # 整合舊版 CSV 寄送記錄（唯讀），避免升級後對已寄過的學生重寄
-        if legacy_csv and legacy_csv.exists():
+        # 舊版 CSV 記錄屬於最初批次（版本 1），僅在寄送 V1 時併入避免重寄
+        if version == 1 and legacy_csv and legacy_csv.exists():
             with open(legacy_csv, newline="", encoding="utf-8") as f:
                 sent |= {
                     row["student_id"]
@@ -234,28 +271,57 @@ class EmailService:
                 }
         return sent
 
+    def get_latest_version(self, class_id: int) -> int:
+        """取得班級最新的寄送版本（尚無任何寄送則為 0）。"""
+        row = self.db.fetchone(
+            "SELECT MAX(version) AS v FROM email_log WHERE class_id = ?",
+            (class_id,)
+        )
+        return int(row["v"]) if row and row["v"] is not None else 0
+
+    def resolve_send_version(
+        self, class_id: int, total_students: int
+    ) -> tuple[int, bool]:
+        """決定本次寄送版本與是否為新版本。
+
+        最新版本已全數寄送（或尚無任何寄送）→ 新版本 (latest+1, True)；
+        最新版本仍有未寄送/失敗 → 沿用該版本補寄 (latest, False)。
+        """
+        latest = self.get_latest_version(class_id)
+        if latest == 0:
+            return 1, True
+        sent = self.db.fetchone(
+            "SELECT COUNT(DISTINCT student_id) AS n FROM email_log "
+            "WHERE class_id = ? AND version = ? AND status = 'sent'",
+            (class_id, latest)
+        )["n"]
+        if sent >= total_students:
+            return latest + 1, True
+        return latest, False
+
     def log_send(
         self,
         class_id: int,
         student_id: str,
         email: str,
         status: str,
-        detail: str = ""
+        detail: str = "",
+        version: int = 1
     ) -> None:
-        """寫入一筆寄送記錄。"""
+        """寫入一筆寄送記錄（含版本）。"""
         self.db.execute(
             """
-            INSERT INTO email_log (class_id, student_id, email, status, detail)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO email_log (class_id, student_id, email, status, detail, version)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (class_id, student_id, email, status, detail)
+            (class_id, student_id, email, status, detail, version)
         )
 
     def get_send_log(self, class_id: int, limit: int = 50) -> list[dict]:
         """查詢班級的寄送記錄（最新在前）。"""
         rows = self.db.fetchall(
             """
-            SELECT student_id, email, status, detail, created_at
+            SELECT student_id, email, status, detail, version, created_at
             FROM email_log
             WHERE class_id = ?
             ORDER BY created_at DESC, id DESC
@@ -270,18 +336,19 @@ class EmailService:
     def write_previews(self, class_id: int, preview_dir: Path) -> tuple[Path, int]:
         """產生每封信的純文字預覽檔（不寄送）。"""
         class_info, reports = self.collect_grade_report(class_id)
+        reply_deadline = self.get_settings()["email_reply_deadline"]
         preview_dir.mkdir(parents=True, exist_ok=True)
 
         for report in reports:
             student = report["student"]
             subject = (
-                f"「{class_info['name']}」第一部分成績明細通知 - {student.name}"
+                f"「{class_info['name']}」成績明細通知 - {student.name}"
             )
             content = (
                 f"To: {report['email']}\n"
                 f"Subject: {subject}\n"
                 f"{'=' * 50}\n"
-                f"{self.render_email_body(class_info, report)}\n"
+                f"{self.render_email_body(class_info, report, reply_deadline)}\n"
             )
             preview_path = preview_dir / f"{student.student_id}_{student.name}.txt"
             preview_path.write_text(content, encoding="utf-8")
@@ -294,6 +361,7 @@ class EmailService:
         sender: str,
         password: str,
         *,
+        version: int = 1,
         override_recipient: Optional[str] = None,
         limit: Optional[int] = None,
         skip_already_sent: bool = True,
@@ -307,10 +375,11 @@ class EmailService:
             class_id: 班級 ID
             sender: SMTP 寄件帳號
             password: SMTP 密碼（不儲存）
+            version: 寄送版本（V1/V2/...）；去重與記錄都以此版本為界
             override_recipient: 測試模式——全部寄到此信箱、不寫寄送記錄
             limit: 限制封數（測試模式未指定時預設 3）
-            skip_already_sent: 跳過已成功寄送的學生（僅正式模式）
-            legacy_csv: 舊版 CSV 寄送記錄路徑（與 DB 記錄聯集判斷已寄送）
+            skip_already_sent: 跳過「同版本」已成功寄送的學生（僅正式模式）
+            legacy_csv: 舊版 CSV 寄送記錄路徑（僅 V1 與 DB 記錄聯集判斷已寄送）
             progress: 進度訊息 callback（預設 print，可傳 None 靜音）
 
         Returns:
@@ -325,7 +394,7 @@ class EmailService:
             reports = reports[:limit if limit is not None else 3]
         else:
             if skip_already_sent:
-                already_sent = self.load_sent_ids(class_id, legacy_csv)
+                already_sent = self.load_sent_ids(class_id, version, legacy_csv)
                 before = len(reports)
                 reports = [
                     r for r in reports
@@ -348,7 +417,8 @@ class EmailService:
                 recipient = override_recipient or report["email"]
                 try:
                     msg = self.build_message(
-                        class_info, report, sender, override_recipient
+                        class_info, report, sender, override_recipient,
+                        settings["email_reply_deadline"],
                     )
                     smtp.send_message(msg)
                     success += 1
@@ -358,7 +428,8 @@ class EmailService:
                     )
                     if not override_recipient:
                         self.log_send(
-                            class_id, student.student_id, recipient, "sent"
+                            class_id, student.student_id, recipient, "sent",
+                            version=version,
                         )
                 except smtplib.SMTPException as e:
                     fail += 1
@@ -369,7 +440,7 @@ class EmailService:
                     if not override_recipient:
                         self.log_send(
                             class_id, student.student_id, recipient,
-                            "failed", str(e)
+                            "failed", str(e), version=version,
                         )
                 if i < len(reports):
                     time.sleep(self.SEND_INTERVAL_SECONDS)

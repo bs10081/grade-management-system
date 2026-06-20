@@ -233,6 +233,7 @@ CREATE TABLE IF NOT EXISTS email_log (
     email TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('sent', 'failed')),
     detail TEXT,
+    version INTEGER NOT NULL DEFAULT 1,  -- 寄送版本（V1/V2/...），同版本內去重、跨版本可重寄
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
