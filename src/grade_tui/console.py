@@ -1380,7 +1380,6 @@ class ConsoleGradeSystem:
 
     def _class_statistics(self):
         """顯示班級統計資訊（人數、平均、排名、及格率等）。"""
-        from .services.grade import GradeService as _GS  # 避免循環匯入
         import math
 
         print("\n" + "="*50)
@@ -1393,9 +1392,8 @@ class ConsoleGradeSystem:
             return
 
         # 取得所有學生成績
-        students = self.student_service.get_students_in_class(self.current_class_id)
-        weights_raw = self.grade_service.get_grade_weights(self.current_class_id)
-        weights = {w.category: w.weight for w in weights_raw} if weights_raw else {
+        students = self.student_service.get_class_students(self.current_class_id)
+        weights = self.grade_service.get_class_weights(self.current_class_id) or {
             "interaction": 10, "assignment": 30, "midterm": 30, "final": 30
         }
 

@@ -676,6 +676,42 @@ class GradeService:
             max_score=float(row["max_score"]),
         )
 
+    def get_student_grade_summary(
+        self,
+        class_id: int,
+        student_id: int,
+    ) -> Optional[StudentGradeSummary]:
+        """組裝單一學生的成績摘要（尚未計算加權總分）。
+
+        重用課堂互動、作業平均與期中／期末考的既有查詢。midterm_score /
+        final_score 為原始分數；要取得學期總分請接著呼叫
+        StudentGradeSummary.with_total()，並傳入該班的考試滿分設定。
+
+        Args:
+            class_id: 班級 ID
+            student_id: 學生 ID
+
+        Returns:
+            成績摘要；找不到學生時回傳 None
+        """
+        from .student import StudentService  # 延遲匯入避免循環依賴
+
+        student = StudentService(self.db).get_student_by_id(student_id)
+        if student is None:
+            return None
+
+        midterm = self.get_student_exam_result(class_id, student_id, "midterm")
+        final = self.get_student_exam_result(class_id, student_id, "final")
+
+        return StudentGradeSummary(
+            student=student,
+            interaction_score=self.get_student_interaction_score(class_id, student_id),
+            assignment_score=self.get_student_assignment_average(class_id, student_id),
+            midterm_score=midterm.score if midterm else None,
+            final_score=final.score if final else None,
+            total_score=None,
+        )
+
     def get_latest_exam(self, class_id: int, exam_type: str) -> Optional[Exam]:
         """取得班級最新一筆同類型考試。"""
         exam_type = self._validate_exam_type(exam_type)

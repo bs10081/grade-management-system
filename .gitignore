@@ -50,6 +50,12 @@ htmlcov/
 # Logs
 *.log
 
+# Secrets
+.env
+
+# Generated output (grade exports, email previews — contain student data)
+output/
+
 # OS
 .DS_Store
 Thumbs.db
