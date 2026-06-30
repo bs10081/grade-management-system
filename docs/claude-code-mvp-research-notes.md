@@ -78,6 +78,8 @@
 
 **未來建議組合**：`pypdf + ReportLab`（皆 BSD、純 Python、零額外基礎設施、輸出可決定性）。重型 worker（LibreOffice / Playwright）只在輸入格式逼不得已時才開。明確避開 PyMuPDF（授權問題）。
 
+> **Demo 補充（client-side）**：`papergrade-demo/` 已實作一個 **純前端** 的 overlay（`overlay.js`，用 `pdf-lib`／MIT），讓 demo 不需後端就能展示「上傳 PDF → 每位學生 QR 蓋上去 → 個人化學習單」。QR + 中文標籤先在 `<canvas>` 畫成貼紙再嵌入，避開 PDF 內嵌 CJK 字型。此為展示用；正式產品仍建議走上面的伺服器端 `pypdf + ReportLab`，以穩健處理加密 / 滿版 / 掃描 PDF、per-page 歸檔與 preview approval 流程。
+
 來源：pymupdf about/licensing、github pypdf、ReportLab docs、LibreOffice headless conversion 文章、2026 HTML-to-PDF benchmark。
 
 ---

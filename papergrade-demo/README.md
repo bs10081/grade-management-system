@@ -98,6 +98,23 @@ mkcert localhost 192.168.x.x                      # 想要無警告的本機憑�
 - Grades CSV 匯出（含 BOM，Excel 開中文不亂碼）。
 - 掃描成功 / 重複 / 儲存的提示音 + 手機震動回饋。
 
+### PDF Overlay — 個人化學習單（spec §12.5）
+
+上傳老師的學習單 PDF，系統把**每位學生各自的 QR + 姓名 + 學號 + token** 蓋到 PDF 上，
+輸出一份合併的個人化列印檔（每位學生一份），並附 overlay manifest CSV。
+
+- **全程在瀏覽器**用 `pdf-lib`（MIT）完成 — 上傳的 PDF 與學生資料不會送到任何伺服器。
+- QR + 人眼標籤是用 `<canvas>` 畫成「貼紙」再嵌入 PDF，所以**中文姓名**用系統字型直接畫，
+  不必在 PDF 內嵌數 MB 的中文字型。
+- 可選 QR 角落、邊長 (mm)、離紙邊 (mm)、只蓋第一頁或每頁、份數。
+- 先「預覽第一份」確認位置沒蓋到內容，再「產生 PDF」（spec：overlay 需 preview approval）。
+- Overlay manifest 會綁定真實的 `source_filename` + `source_file_hash`（SHA-256），
+  `generation_mode` = `first_page_overlay` / `per_page_overlay`（對比貼標模式的 `no_source_file`）。
+- 沒檔案可先按「下載範例學習單 PDF」拿一份 A4 來測。
+
+> 這是 demo 的 client-side 實作；正式產品的 overlay 建議走伺服器端 `pypdf + ReportLab`
+> （見 research notes §3.4），可處理加密 / 滿版 / 掃描 PDF 等更嚴格的情況。
+
 ---
 
 ## 檔案結構
@@ -107,10 +124,13 @@ papergrade-demo/
   index.html      # 版面，載入下面所有資源（無 build step）
   styles.css      # 樣式（含列印 CSS）
   data.js         # demo roster + assessment + 分堆設定（PII 不進 QR）
-  app.js          # 全部邏輯：token / 掃描 / 登分 / 匯出
+  app.js          # 核心邏輯：token / 掃描 / 登分 / 匯出
+  overlay.js      # PDF Overlay 模式：把每位學生的 QR 蓋進 PDF
+  serve.py        # HTTPS 靜態伺服器（Safari / iOS 相機用，自簽憑證）
   vendor/
     jsQR.js        # QR 解碼（MIT，pure JS，iOS Safari 可用）
     qrcode.js      # QR 產生（qrcode-generator）
+    pdf-lib.js     # PDF 讀取 / 蓋圖 / 輸出（MIT，純前端）
   README.md
 ```
 
