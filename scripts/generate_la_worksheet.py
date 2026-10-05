@@ -136,7 +136,7 @@ def make_qr_image(payload: str):
 
 
 def build_pdf(out_path: Path, roster, assessment_code: str, title: str,
-              date_str: str, room: str) -> list[dict]:
+              date_str: str, room: str, token_format: str = "current") -> list[dict]:
     pdfmetrics.registerFont(TTFont(CJK_FONT, CJK_FONT_PATH))
     width, height = A4
     c = pdfcanvas.Canvas(str(out_path), pagesize=A4)
@@ -151,7 +151,10 @@ def build_pdf(out_path: Path, roster, assessment_code: str, title: str,
 
     for print_order, (((sid, name, _note), (scode, shape, sidx, ssize))) in enumerate(
             zip(roster, stacks), start=1):
-        token = pt.mint_token(assessment_code, print_order)
+        # current（預設）：secrets 隨機 + Damm 檢查碼，不可從印在紙上的評量代碼推導。
+        # legacy：由代碼雙射推導，只用於重印既有紙本（例補印 LA-W05），掃碼端兩代都驗。
+        token = (pt.mint_random_token() if token_format == "current"
+                 else pt.mint_token(assessment_code, print_order))
         payload = pt.payload(token)
         human = pt.human_code(token)
 
@@ -200,7 +203,8 @@ def build_pdf(out_path: Path, roster, assessment_code: str, title: str,
 
 def build_session(assessment_id: str, assessment_code: str, title: str,
                   d: date, room: str, roster, manifest: list[dict],
-                  pdf_path: Path, stacks_sizes: list[int]) -> dict:
+                  pdf_path: Path, stacks_sizes: list[int],
+                  token_format: str = "current") -> dict:
     """papergrade-session-v1：掃描器載入這批學習單登分所需的完整憑據。
 
     tokens 直接內嵌（依 print_order），掃描器不必自己 mint，
@@ -223,7 +227,10 @@ def build_session(assessment_id: str, assessment_code: str, title: str,
             "lessonDate": d.isoformat(),
             "room": room,
         },
-        "tokenAlphabet": pt.ALPHABET,
+        # tokenFormat/tokenAlphabet 必須跟著這批紙本實際用的那一代，
+        # 掃描器靠它判別驗碼字元集；兩者不一致會讓印出來的 QR 掃不進。
+        "tokenFormat": token_format,
+        "tokenAlphabet": pt.CURRENT_ALPHABET if token_format == "current" else pt.ALPHABET,
         "stacks": [{"code": c, "shape": s, "shapeName": shapes[c], "target": n}
                    for (c, s), n in zip(STACKS, stacks_sizes)],
         "roster": [{"studentNo": sid, "name": nm, **({"note": nt} if nt else {})}
@@ -350,6 +357,9 @@ def main() -> int:
     ap.add_argument("--week", type=int, default=5)
     ap.add_argument("--room", default="R457")
     ap.add_argument("--out", default=str(DEFAULT_OUT))
+    ap.add_argument("--token-format", choices=["current", "legacy"], default="current",
+                    help="current（預設，11 字元隨機，不可推導）；legacy（7 字元，由代碼推導，"
+                         "僅用於重印既有紙本以對齊已收回的 token）")
     args = ap.parse_args()
 
     d = date.fromisoformat(args.date)
@@ -367,7 +377,7 @@ def main() -> int:
     lookup_path = out_dir / "分組快速查詢表_線代130028.pdf"  # 同上，單頁
 
     manifest = build_pdf(pdf_path, roster, assessment_code, title,
-                         f"{d.year}-{d.month:02d}-{d.day:02d}", args.room)
+                         f"{d.year}-{d.month:02d}-{d.day:02d}", args.room, args.token_format)
     write_manifest(csv_path, manifest)
     sign_codes = build_stack_signs_pdf(signs_path, roster, assessment_code,
                                        title, f"{d.year}-{d.month:02d}-{d.day:02d}",
@@ -376,7 +386,7 @@ def main() -> int:
 
     assessment_id = f"LA-1151-{assessment_code}"
     session = build_session(assessment_id, assessment_code, title, d, args.room,
-                            roster, manifest, pdf_path, stack_sizes(roster))
+                            roster, manifest, pdf_path, stack_sizes(roster), args.token_format)
     session_path.write_text(json.dumps(session, ensure_ascii=False, indent=2),
                             encoding="utf-8")
 
@@ -391,7 +401,7 @@ def main() -> int:
     print(f"✓ {lookup_path}（分組快速查詢表，單頁；整學期固定）")
     sha = hashlib.sha256(data).hexdigest()
     print(f"  PDF SHA-256 {sha[:16]}…")
-    print(f"  評量代碼 {assessment_code}｜token 範例 "
+    print(f"  評量代碼 {assessment_code}｜token 格式 {args.token_format}｜token 範例 "
           f"{manifest[0]['token']}（{pt.human_code(manifest[0]['token'])}）")
     return 0
 

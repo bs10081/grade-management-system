@@ -21,6 +21,13 @@
   let A = DATA.assessment; // 可被 loadSession() 換成真實課堂評量（線性代數等）
   let ALPHABET = DATA.tokenAlphabet; // session 可自訂字元集（token 檢查碼用）
   const TOKEN_BODY_LEN = 6; // + 1 check char = 7-char token
+  // 兩代 token 共存，由長度判別（7 → legacy、11 → current）。權威實作在
+  // papergrade-web/lib/domain/token.ts，這裡必須逐位元等價，否則印出來的 QR 掃不進。
+  // legacy 檢查碼用固定 31 字元集：已印好收回來的紙本用的就是它，
+  // 不能被 session 帶進來的字元集改寫（那會讓舊紙本驗碼結果跟著變）。
+  const LEGACY_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+  const CURRENT_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const CURRENT_BODY_LEN = 10; // + 1 check char = 11-char token
   const SCAN_DEBOUNCE_MS = 1500; // suppress same token re-fire (spec §6.5)
   const TOKEN_SPACE = Math.pow(ALPHABET.length, TOKEN_BODY_LEN);
   // Coprime to 31^6 (only prime factor of the space is 31, and this step
@@ -78,12 +85,42 @@
 
   // Position-weighted check char — catches single-character typos and most
   // adjacent transpositions when a TA retypes a token by hand (spec §8.2).
+  // mint 路徑沿用 session 字元集（行為與舊版逐位元相同）。
   function checkChar(body) {
     let sum = 0;
     for (let i = 0; i < body.length; i++) {
       sum = (sum + ALPHABET.indexOf(body[i]) * (i + 1)) % ALPHABET.length;
     }
     return ALPHABET[sum];
+  }
+
+  // 驗碼用固定 31 字元集：舊紙本的檢查碼是照它印出來的，
+  // 不能跟著 session 帶進來的字元集變，否則舊紙本驗碼結果會漂移。
+  function legacyCheckChar(body) {
+    let sum = 0;
+    for (let i = 0; i < body.length; i++) {
+      const value = LEGACY_ALPHABET.indexOf(body[i]);
+      if (value < 0) return null;
+      sum = (sum + value * (i + 1)) % LEGACY_ALPHABET.length;
+    }
+    return LEGACY_ALPHABET[sum];
+  }
+
+  // 廣義 Damm 檢查碼：GF(2^5)，不可約多項式 x^5 + x^2 + 1。
+  // q(a,b) = x·(a XOR b) 是零對角線 Latin square，抓到所有單字元誤讀與
+  // 相鄰對調。current 格式（11 字元）用它。
+  function dammMultiplyByX(value) {
+    return ((value << 1) & 0b11111) ^ ((value & 0b10000) ? 0b00101 : 0);
+  }
+
+  function dammCheckChar(body) {
+    let interim = 0;
+    for (const character of body) {
+      const value = CURRENT_ALPHABET.indexOf(character);
+      if (value < 0) return null;
+      interim = dammMultiplyByX(interim ^ value);
+    }
+    return CURRENT_ALPHABET[interim];
   }
 
   const saltFor = (assessmentId) => hashString(assessmentId) % TOKEN_SPACE;
@@ -101,7 +138,10 @@
   }
 
   function humanCode(token) {
-    // 7 chars -> "ABC-DEF-G"
+    // 7 chars -> "ABC-DEF-G"; 11 chars -> "ABC-DEF-GHI-JK"
+    if (token.length === CURRENT_BODY_LEN + 1) {
+      return `${token.slice(0, 3)}-${token.slice(3, 6)}-${token.slice(6, 9)}-${token.slice(9)}`;
+    }
     return `${token.slice(0, 3)}-${token.slice(3, 6)}-${token.slice(6)}`;
   }
 
@@ -112,7 +152,11 @@
     t = t.replace(/[^0-9A-Z]/g, ''); // drop hyphens, spaces, etc.
     let validCheck = null;
     if (t.length === TOKEN_BODY_LEN + 1) {
-      validCheck = checkChar(t.slice(0, TOKEN_BODY_LEN)) === t.slice(-1);
+      const expected = legacyCheckChar(t.slice(0, TOKEN_BODY_LEN));
+      validCheck = expected !== null && expected === t.slice(-1);
+    } else if (t.length === CURRENT_BODY_LEN + 1) {
+      const expected = dammCheckChar(t.slice(0, CURRENT_BODY_LEN));
+      validCheck = expected !== null && expected === t.slice(-1);
     }
     return { token: t, validCheck };
   }
@@ -245,8 +289,20 @@
       throw new Error(`tokens(${(sess.tokens || []).length}) 與 roster(${sess.roster.length}) 人數不符`);
     }
     if (!Array.isArray(sess.stacks) || !sess.stacks.length) throw new Error('stacks 是空的');
-    if (sess.tokenAlphabet && sess.tokenAlphabet.length !== ALPHABET.length) {
-      throw new Error(`tokenAlphabet 長度 ${sess.tokenAlphabet.length} != ${ALPHABET.length}`);
+    // 兩代字元集長度不同（legacy 31、current 32）。驗碼走固定字元集、由長度判別，
+    // 所以這裡只要求 session 聲明的是其中一代；current 的 token 直接內嵌在
+    // session 裡，掃描器不必自己 mint，mint 路徑維持 legacy 字元集。
+    const format = sess.tokenFormat || 'legacy';
+    if (format !== 'current' && format !== 'legacy') {
+      throw new Error(`tokenFormat 不認識：${sess.tokenFormat}`);
+    }
+    const expectedLen = format === 'current' ? CURRENT_ALPHABET.length : LEGACY_ALPHABET.length;
+    if (sess.tokenAlphabet && sess.tokenAlphabet.length !== expectedLen) {
+      throw new Error(`tokenAlphabet 長度 ${sess.tokenAlphabet.length} != ${expectedLen}（${format}）`);
+    }
+    const expectedTokenLen = format === 'current' ? CURRENT_BODY_LEN + 1 : TOKEN_BODY_LEN + 1;
+    if (sess.tokens[0].length !== expectedTokenLen) {
+      throw new Error(`token 長度 ${sess.tokens[0].length} != ${expectedTokenLen}（${format}）`);
     }
 
     A = {
