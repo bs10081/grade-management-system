@@ -28,6 +28,10 @@ docker compose up -d web
 curl --fail http://127.0.0.1:3000/api/health/ready
 ```
 
+`npm start` 綁 3100（`package.json:8` 的 `next start -p 3100`），Compose 把它映射到
+`${PAPERGRADE_PORT:-3000}`。本機 3000 已被其他容器佔走時，在 `.env` 設
+`PAPERGRADE_PORT=3200` 並以 `http://127.0.0.1:3200` 驗證。
+
 The demo seed command is protected by `PAPERGRADE_ALLOW_DEMO_SEED=1` and is placed behind a Compose profile. Never run it against a real student database. A local isolated demo additionally requires `PAPERGRADE_AUTH_MODE=demo` and `PAPERGRADE_ALLOW_DEMO_AUTH=1`; production rejects this combination unless the explicit override is present.
 
 ## OIDC identity binding
