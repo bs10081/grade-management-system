@@ -265,7 +265,7 @@ def build_stack_signs_pdf(out_path: Path, roster, assessment_code: str,
         # 頂部小字：課程（不寫週次/日期 → 這份 PDF 印一次、整學期通用）
         c.setFont(CJK_FONT, 12)
         c.drawCentredString(width / 2, height - 30 * mm,
-                            f"{COURSE_NAME}（130028）　堆別標示｜符號整學期固定")
+                            f"{COURSE_NAME}（130028）　堆別標示")
         # 中央超大符號（學生學習單右上角 QR 下方那一行的符號）
         c.setFont(CJK_FONT, 300)
         c.drawCentredString(width / 2, height * 0.42, shape)
