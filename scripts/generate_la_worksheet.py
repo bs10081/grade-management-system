@@ -296,19 +296,20 @@ def build_lookup_pdf(out_path: Path, roster) -> None:
     pdfmetrics.registerFont(TTFont(CJK_FONT, CJK_FONT_PATH))
     width, height = A4
     c = pdfcanvas.Canvas(str(out_path), pagesize=A4)
-    c.setTitle("分組快速查詢表 線性代數")
+    c.setTitle("學習單分類快速查詢表 線性代數")
 
     margin = 15 * mm
     # 標題
     c.setFont(CJK_FONT, 18)
-    c.drawCentredString(width / 2, height - 28 * mm, f"{COURSE_NAME}（130028）分組快速查詢表")
+    c.drawCentredString(width / 2, height - 28 * mm, f"{COURSE_NAME}（130028）學習單分類快速查詢表")
     c.setFont(CJK_FONT, 10.5)
     c.drawCentredString(width / 2, height - 37 * mm,
-                         "請依學號查找，符號與學習單右上角一致，到對應攤位就座")
+                         "請依學號查找，符號及ABC堆名與學習單右上角一致")
 
     entries = sorted((sid, name, STACKS[stack_index_for(sid)]) for sid, name in roster)
     per_col = (len(entries) + 1) // 2
-    col_x = [margin, width / 2 + 4 * mm]
+    col_x = [margin, width / 2 + 4 * mm]      # 左欄 15mm、右欄 109mm（A4=210mm）
+    col_w = 84 * mm                            # 每欄內容寬度：左欄 15→99、右欄 109→193
     top_y = height - 50 * mm
     pitch = 10.6 * mm
 
@@ -320,9 +321,10 @@ def build_lookup_pdf(out_path: Path, roster) -> None:
         y = top_y - row * pitch
         c.drawString(x, y, sid)
         c.drawString(x + 27 * mm, y, name)
-        # 符號＋堆碼放欄位右側，加大加粗方便遠看
+        # 符號＋堆碼：對齊「本欄」右緣（x+col_w）。
+        # ⚠️ 不可用固定絕對位置——兩欄起點不同，會跨欄貼到鄰欄名字上或超出頁面。
         c.setFont(CJK_FONT, 15)
-        c.drawRightString(x + 138 * mm, y - 1, f"{shape} {scode}")
+        c.drawRightString(x + col_w, y - 1, f"{shape} {scode}")
         c.setFont(CJK_FONT, 11.5)
 
     c.save()

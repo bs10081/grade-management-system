@@ -149,8 +149,14 @@ def main() -> int:
     bonus = parse_bonus(md)
     absences = parse_absences(md)
 
-    if len(roster) != 46:
-        print(f"✗ 名單人數 {len(roster)} != 46，中止（md 可能已變動）")
+    # 人數以 md「## 學生名單（N 人）」標題為準（md 是唯一來源，避免硬編碼過期）
+    m = re.search(r"## 學生名單（(\d+) 人）", md)
+    if not m:
+        print("✗ md 找不到「## 學生名單（N 人）」標題，中止")
+        return 1
+    expected = int(m.group(1))
+    if len(roster) != expected:
+        print(f"✗ 名單表格 {len(roster)} 人 != 標題 {expected} 人，中止（md 可能已變動）")
         return 1
 
     roster_ids = {sid for sid, _ in roster}
