@@ -71,7 +71,9 @@ STACKS = [
 ]
 
 
-def load_roster() -> list[tuple[str, str]]:
+def load_roster() -> list[tuple[str, str, str]]:
+    """[(學號, 姓名, 備註)]，依學號升冪。備註（如「助教・旁聽」）不印在 PDF，
+    只進 session 供掃描後顯示。"""
     db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     db.row_factory = sqlite3.Row
     cls = db.execute(
@@ -82,7 +84,7 @@ def load_roster() -> list[tuple[str, str]]:
         raise SystemExit(f"DB 內找不到 {COURSE_NAME} {COURSE_YEAR}-{COURSE_SEMESTER}，"
                          "請先跑 scripts/import_la_roster.py --commit")
     rows = db.execute(
-        "select s.student_id, s.name from students s "
+        "select s.student_id, s.name, coalesce(s.notes,'') as notes from students s "
         "join class_students cs on cs.student_id = s.id "
         "where cs.class_id = ? order by s.student_id",
         (cls["id"],),
@@ -90,7 +92,7 @@ def load_roster() -> list[tuple[str, str]]:
     db.close()
     if not rows:
         raise SystemExit("線性代數班級沒有學生")
-    return [(r["student_id"], r["name"]) for r in rows]
+    return [(r["student_id"], r["name"], r["notes"]) for r in rows]
 
 
 def assign_stacks(roster) -> list[tuple[str, str, int, int]]:
@@ -102,7 +104,7 @@ def assign_stacks(roster) -> list[tuple[str, str, int, int]]:
     sizes = stack_sizes(roster)
     out: list[tuple[str, str, int, int]] = []
     counters = [0] * len(STACKS)
-    for sid, _name in roster:
+    for sid, _name, _note in roster:
         i = stack_index_for(sid)
         counters[i] += 1
         code, shape = STACKS[i]
@@ -118,7 +120,7 @@ def stack_index_for(student_no: str) -> int:
 def stack_sizes(roster) -> list[int]:
     """A–F 六堆各自人數（依學號 hash 分攤，與 assign_stacks 一致）。"""
     sizes = [0] * len(STACKS)
-    for sid, _name in roster:
+    for sid, _name, _note in roster:
         sizes[stack_index_for(sid)] += 1
     return sizes
 
@@ -147,7 +149,7 @@ def build_pdf(out_path: Path, roster, assessment_code: str, title: str,
     manifest: list[dict] = []
     stacks = assign_stacks(roster)
 
-    for print_order, ((sid, name), (scode, shape, sidx, ssize)) in enumerate(
+    for print_order, (((sid, name, _note), (scode, shape, sidx, ssize))) in enumerate(
             zip(roster, stacks), start=1):
         token = pt.mint_token(assessment_code, print_order)
         payload = pt.payload(token)
@@ -224,7 +226,8 @@ def build_session(assessment_id: str, assessment_code: str, title: str,
         "tokenAlphabet": pt.ALPHABET,
         "stacks": [{"code": c, "shape": s, "shapeName": shapes[c], "target": n}
                    for (c, s), n in zip(STACKS, stacks_sizes)],
-        "roster": [{"studentNo": sid, "name": nm} for sid, nm in roster],
+        "roster": [{"studentNo": sid, "name": nm, **({"note": nt} if nt else {})}
+                   for sid, nm, nt in roster],
         "tokens": [row["token"] for row in manifest],
         "source": {
             "pdf_filename": pdf_path.name,
@@ -306,7 +309,7 @@ def build_lookup_pdf(out_path: Path, roster) -> None:
     c.drawCentredString(width / 2, height - 37 * mm,
                          "請依學號查找，符號及ABC堆名與學習單右上角一致")
 
-    entries = sorted((sid, name, STACKS[stack_index_for(sid)]) for sid, name in roster)
+    entries = sorted(((sid, name, note, STACKS[stack_index_for(sid)]) for sid, name, note in roster))
     per_col = (len(entries) + 1) // 2
     col_x = [margin, width / 2 + 4 * mm]      # 左欄 15mm、右欄 109mm（A4=210mm）
     col_w = 84 * mm                            # 每欄內容寬度：左欄 15→99、右欄 109→193
@@ -315,24 +318,17 @@ def build_lookup_pdf(out_path: Path, roster) -> None:
     # 動態行距：名單變多時自動收緊，絕不超出頁面（48 人→9.1mm、46 人→9.5mm…上限 10.6mm）
     pitch = min(10.6 * mm, (top_y - bottom_limit) / max(per_col - 1, 1))
 
-    # 助教等備註用 ※ 標記＋底部腳註，避免長名字壓到符號欄
-    import re as _re
-    def display_name(name: str) -> tuple[str, bool]:
-        m = _re.match(r"^(.+?)（(.+?)）$", name)
-        if m and any(k in m.group(2) for k in ("助教", "旁聽")):
-            return m.group(1) + "※", True
-        return name, False
-
+    # 備註（如「助教・旁聽」）用 ※ 標記＋底部腳註，避免長字串壓到符號欄
     footnotes = []
     c.setFont(CJK_FONT, 11.5)
-    for i, (sid, name, (scode, shape)) in enumerate(entries):
+    for i, (sid, name, note, (scode, shape)) in enumerate(entries):
         col = 0 if i < per_col else 1
         row = i if i < per_col else i - per_col
         x = col_x[col]
         y = top_y - row * pitch
-        disp, is_note = display_name(name)
-        if is_note:
-            footnotes.append(f"{disp.rstrip('※')}（{sid}）")
+        disp = name + ("※" if note else "")
+        if note:
+            footnotes.append(f"{name}（{sid}）：{note}")
         c.drawString(x, y, sid)
         c.drawString(x + 27 * mm, y, disp)
         # 符號＋堆碼：對齊「本欄」右緣（x+col_w）。
@@ -343,7 +339,7 @@ def build_lookup_pdf(out_path: Path, roster) -> None:
 
     if footnotes:
         c.setFont(CJK_FONT, 9.5)
-        c.drawString(margin, 20 * mm, "※ 助教（旁聽）：" + "、".join(footnotes))
+        c.drawString(margin, 20 * mm, "※ " + "；".join(footnotes))
 
     c.save()
 

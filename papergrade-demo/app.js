@@ -158,6 +158,7 @@
         studentNo: s.studentNo,
         studentName: s.name,
         department: s.department,
+        studentNote: s.note || '',
         // assessment
         assessmentId: A.id,
         assessmentCode: A.code,
@@ -210,6 +211,7 @@
         studentNo: s.studentNo,
         studentName: s.name,
         department: s.department || '',
+        studentNote: s.note || '',
         assessmentId: sess.assessment.id,
         assessmentCode: sess.assessment.code,
         assessmentTitle: sess.assessment.title,
@@ -347,7 +349,7 @@
         <td><span class="stack-shape">${p.stackShape}</span>${p.stackCode}-${p.stackIndex}/${p.stackSize}</td>
         <td class="token">${escapeHtml(p.humanCode)}</td>
         <td>${escapeHtml(p.studentNo)}</td>
-        <td>${escapeHtml(p.studentName)}</td>
+        <td>${escapeHtml(p.studentName)}${p.studentNote ? ` <span class="muted">（${escapeHtml(p.studentNote)}）</span>` : ''}</td>
         <td class="score-cell">${g ? g.score : ''}</td>
         <td>${status}</td>`;
       tr.style.cursor = 'pointer';
@@ -567,6 +569,7 @@
         <span class="token">${escapeHtml(p.humanCode)}</span>
       </div>
       <div class="gp-name">${escapeHtml(p.studentName)} <span class="muted">${escapeHtml(p.studentNo)}</span></div>
+      ${p.studentNote ? `<div class="gp-note">📌 ${escapeHtml(p.studentNote)}</div>` : ''}
       <div class="muted">${escapeHtml(p.courseName)} · ${escapeHtml(p.assessmentTitle)}</div>
       <div class="gp-meta">
         <span>紙本分堆 <b>${p.stackShape} ${p.stackCode}-${p.stackIndex}/${p.stackSize}</b></span>

@@ -53,9 +53,13 @@ def week_of(d: date) -> int:
     return (d - SEMESTER_WEEK1).days // 7 + 1
 
 
-def parse_roster(md_text: str) -> list[tuple[str, str]]:
-    """## 學生名單 表格 → [(學號, 姓名)]，依 md 順序（學號升冪）。"""
-    out: list[tuple[str, str]] = []
+def parse_roster(md_text: str) -> list[tuple[str, str, str]]:
+    """## 學生名單 表格 → [(學號, 姓名, 備註)]，依 md 順序（學號升冪）。
+
+    「姓名（備註）」拆成純姓名＋備註：PDF 只印純姓名（不超頁邊），
+    備註存 students.notes、掃描後才顯示。無括號者備註為 ''。
+    """
+    out: list[tuple[str, str, str]] = []
     inside = False
     for line in md_text.splitlines():
         if line.startswith("## 學生名單"):
@@ -66,7 +70,12 @@ def parse_roster(md_text: str) -> list[tuple[str, str]]:
                 break
             m = re.match(r"\|\s*(\d{9})\s*\|\s*([^|]+?)\s*\|", line)
             if m:
-                out.append((m.group(1), m.group(2).replace(" ", "\u3000")))
+                raw = m.group(2).replace(" ", "\u3000")
+                mm = re.match(r"^(.+?)（(.+?)）$", raw)
+                if mm:
+                    out.append((m.group(1), mm.group(1), mm.group(2)))
+                else:
+                    out.append((m.group(1), raw, ""))
     return out
 
 
@@ -159,7 +168,7 @@ def main() -> int:
         print(f"✗ 名單表格 {len(roster)} 人 != 標題 {expected} 人，中止（md 可能已變動）")
         return 1
 
-    roster_ids = {sid for sid, _ in roster}
+    roster_ids = {sid for sid, _, _ in roster}
     for _, sid, _, _ in bonus:
         if sid not in roster_ids:
             print(f"✗ 加分記錄學號 {sid} 不在正式名單，中止")
@@ -215,24 +224,29 @@ def main() -> int:
 
         # ---- 2. 學生 + 選課關聯 --------------------------------------
         student_pk: dict[str, int] = {}
-        for sid, name in roster:
-            row = cur.execute("select id, name from students where student_id=?", (sid,)).fetchone()
+        for sid, name, note in roster:
+            row = cur.execute("select id, name, notes from students where student_id=?", (sid,)).fetchone()
             if row:
-                pk, existing_name = row
+                pk, existing_name, existing_note = row
                 if existing_name != name:
                     raise RuntimeError(
                         f"學號 {sid} 姓名衝突：DB='{existing_name}' md='{name}'（中止，需人工確認）"
                     )
+                # 備註以 md 為準（idempotent：md 改了就同步；md 無備註不清空既有）
+                if note and existing_note != note:
+                    cur.execute("update students set notes=? where id=?", (note, pk))
+                    audit(cur, "students", pk, "UPDATE", f"import_la_roster: {sid} 備註={note}")
                 student_pk[sid] = pk
             else:
                 cur.execute(
-                    "INSERT INTO students (student_id, name, department) VALUES (?,?,?)",
-                    (sid, name, department_for(sid)),
+                    "INSERT INTO students (student_id, name, department, notes) VALUES (?,?,?,?)",
+                    (sid, name, department_for(sid), note or None),
                 )
                 pk = new_id(cur)
                 student_pk[sid] = pk
                 audit(cur, "students", pk, "INSERT",
-                      f"import_la_roster: {sid} {name} {department_for(sid)}")
+                      f"import_la_roster: {sid} {name} {department_for(sid)}"
+                      + (f" 備註={note}" if note else ""))
                 stats["students_new"] += 1
 
             cur.execute(
