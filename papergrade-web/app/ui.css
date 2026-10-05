@@ -1,0 +1,245 @@
+/* app/ui.css — PaperGrade 共用設計代幣與 UI 元件
+ *
+ * 這層存在的理由：`globals.css` 的型號已崩壞（同頁 44px Georgia 與 9px sans 並存，
+ * 31 處 9–10px），且整份檔案沒有任何 drawer / sheet / accordion / tab / menu 元件，
+ * 所以舊 UI 只能把所有 section 平鋪在同一頁。這裡定義：
+ *   - 字級階梯（最低 11px，禁止 9/10px）
+ *   - 手機/桌面共用的導覽元件（底部列、側欄群組、手風琴、chips、狀態列）
+ *   - 掃描登分專用元件（取景框、分數鍵盤、分數列、進度環）
+ * 既有 `globals.css` 類別不動；新 UI 只用這裡的類別。
+ */
+:root {
+  /* 色：沿用 globals 的調色盤，新增「測試工具專用色」 */
+  --ui-tool: #1f6feb;
+  --ui-tool-soft: #eef4ff;
+  --ui-ink-2: #2b3a34;
+
+  /* 字級階梯：--ui-micro 是唯一允許 <12px 的層，且只准用在大寫 + 字距 */
+  --ui-display: clamp(30px, 3.6vw, 48px);
+  --ui-h1: 24px;
+  --ui-h2: 17px;
+  --ui-body: 14px;
+  --ui-meta: 12px;
+  --ui-micro: 11px;
+
+  /* 圓角與陰影 */
+  --ui-r-s: 10px;
+  --ui-r-m: 14px;
+  --ui-r-l: 22px;
+  --ui-shadow: 0 18px 44px rgba(24, 47, 38, .10);
+
+  /* 觸控 */
+  --ui-touch: 44px;
+  --ui-touch-lg: 52px;
+}
+
+/* ---- 手機 App 殼：100dvh，避免 iOS Safari 網址列吃掉輸入區 ---- */
+.ui-app {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}
+.ui-app-body { flex: 1; display: grid; gap: 12px; align-content: start; padding: 12px 14px 16px; }
+.ui-app-body.scroll { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+/* grid/flex 子元素在窄螢幕必須能收縮，否則內容會把版面撐破 */
+.ui-app *, .ui-app { min-width: 0; }
+
+/* ---- 狀態列（取代 demo 的一行灰字 #statLine）---- */
+.ui-statusline {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+  padding: 10px 14px; background: var(--ink); color: #fff;
+  font-size: var(--ui-meta); font-weight: 600;
+}
+.ui-statusline .sep { color: #5d6f66; }
+.ui-statusline .grow { margin-left: auto; display: flex; align-items: center; gap: 8px; font-weight: 800; }
+.ui-dot { width: 8px; height: 8px; border-radius: 50%; background: #4fbe92; box-shadow: 0 0 0 3px rgba(79, 190, 146, .18); }
+.ui-dot.warn { background: #e0a04a; box-shadow: 0 0 0 3px rgba(224, 160, 74, .18); }
+.ui-dot.bad { background: #e07b74; box-shadow: 0 0 0 3px rgba(224, 123, 116, .18); }
+
+.ui-ring {
+  width: 24px; height: 24px; border-radius: 50%; flex: 0 0 auto;
+  background: conic-gradient(#4fbe92 var(--ui-progress, 0%), #33453d 0);
+  display: grid; place-items: center;
+}
+.ui-ring i {
+  width: 16px; height: 16px; border-radius: 50%; background: var(--ink);
+  display: grid; place-items: center; font-style: normal; font-size: 9px; font-weight: 800;
+}
+
+/* ---- 手機底部列（一級導覽）---- */
+.ui-tabbar {
+  display: flex; gap: 6px; background: var(--surface);
+  border-top: 1px solid var(--line);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+}
+.ui-tabbar a {
+  flex: 1; min-height: var(--ui-touch); display: grid; place-content: center; gap: 2px;
+  border-radius: var(--ui-r-s); text-align: center;
+  font-size: var(--ui-body); font-weight: 800; color: #7b8881;
+}
+.ui-tabbar a small { font-size: var(--ui-micro); font-weight: 600; }
+.ui-tabbar a[aria-current="page"] { background: var(--mint); color: var(--green); }
+
+/* ---- 桌面側欄（一級導覽，樹狀：群 → 路由）---- */
+.ui-shell {
+  width: min(1320px, 100%); margin-inline: auto;
+  display: grid; grid-template-columns: 236px minmax(0, 1fr); align-items: start;
+}
+.ui-side {
+  background: #101a16; color: #cfd9d2; padding: 16px 12px;
+  display: grid; align-content: start; gap: 3px;
+  /* 頁首是 sticky（min-height 76px），側欄要貼在它下面才不會被蓋住 */
+  position: sticky; top: 76px; max-height: calc(100vh - 76px); overflow-y: auto;
+}
+.ui-side .ui-brand { display: flex; gap: 9px; align-items: center; padding: 6px 8px 14px; color: #fff; }
+.ui-side .ui-brand-mark {
+  width: 32px; height: 32px; border-radius: 9px; background: var(--green);
+  display: grid; place-items: center; font-size: var(--ui-micro); font-weight: 900; transform: rotate(-4deg);
+}
+.ui-side .ui-brand small { display: block; font-size: var(--ui-micro); color: #7d8d85; }
+.ui-navgroup { display: grid; gap: 2px; }
+.ui-navgroup > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px;
+  padding: 12px 8px 6px; font-size: var(--ui-micro); font-weight: 800;
+  letter-spacing: .14em; text-transform: uppercase; color: #6f8078;
+}
+.ui-navgroup > summary::-webkit-details-marker { display: none; }
+.ui-navgroup > summary::after { content: "⌄"; margin-left: auto; color: #5d6f66; }
+.ui-navgroup[open] > summary::after { content: "⌃"; }
+.ui-navgroup a {
+  display: flex; align-items: center; gap: 9px; padding: 9px 9px;
+  border-radius: 9px; font-size: var(--ui-meta); font-weight: 600; color: #cfd9d2;
+}
+.ui-navgroup a:hover { background: #1b2721; }
+.ui-navgroup a[aria-current="page"] { background: var(--green); color: #fff; font-weight: 750; }
+.ui-navgroup a .ui-badge {
+  margin-left: auto; min-width: 20px; text-align: center;
+  font-size: var(--ui-micro); font-weight: 800;
+  background: var(--watch); color: #fff; border-radius: 99px; padding: 2px 6px;
+}
+.ui-main { padding: 22px 26px 34px; display: grid; gap: 16px; align-content: start; min-width: 0; }
+.ui-topbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.ui-topbar h1 { margin: 0; font-family: Georgia, "Noto Serif TC", serif; font-size: var(--ui-h1); font-weight: 500; letter-spacing: -.02em; }
+.ui-topbar .ui-topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* ---- 手風琴（二級選單 / 收纳）---- */
+.ui-acc { background: var(--surface); border: 1px solid var(--line); border-radius: var(--ui-r-m); overflow: hidden; display: grid; }
+.ui-acc > details { border-top: 1px solid var(--line); }
+.ui-acc > details:first-child { border-top: 0; }
+.ui-acc summary {
+  list-style: none; cursor: pointer; padding: 13px 15px;
+  display: flex; align-items: center; gap: 10px; font-size: var(--ui-body); font-weight: 750;
+}
+.ui-acc summary::-webkit-details-marker { display: none; }
+.ui-acc summary::after { content: "⌄"; margin-left: auto; color: #8a978f; }
+.ui-acc details[open] summary::after { content: "⌃"; }
+.ui-acc .ui-acc-body { padding: 4px 15px 15px; display: grid; gap: 10px; }
+.ui-acc .ui-toolgroup > summary { color: var(--ui-tool); }
+
+/* ---- chips（篩選）---- */
+.ui-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.ui-chip {
+  min-height: 34px; padding: 6px 13px; border-radius: 99px;
+  border: 1px solid var(--line); background: var(--surface);
+  font: inherit; font-size: var(--ui-micro); font-weight: 750; color: #6b7a72;
+}
+.ui-chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+/* ---- 進度列（依評量/堆分組的清單）---- */
+.ui-progressrow { background: var(--surface); border: 1px solid var(--line); border-radius: var(--ui-r-m); padding: 12px 14px; display: grid; gap: 8px; }
+.ui-progressrow .ui-progressrow-head { display: flex; align-items: center; gap: 9px; font-weight: 750; font-size: var(--ui-body); }
+.ui-progressrow .ui-bar { height: 6px; border-radius: 99px; background: #e7eae5; overflow: hidden; }
+.ui-progressrow .ui-bar i { display: block; height: 100%; background: var(--green); }
+.ui-progressrow.gap .ui-bar i { background: var(--watch); }
+.ui-progressrow .ui-progressrow-note { font-size: var(--ui-meta); color: var(--muted); }
+
+/* ---- 掃描取景框 ---- */
+.ui-reticle {
+  position: relative; background: #0d1411; border-radius: var(--ui-r-m);
+  display: grid; place-items: center; overflow: hidden; min-height: 220px;
+}
+.ui-reticle video { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; }
+.ui-reticle .ui-reticle-frame {
+  position: absolute; inset: 14% 16%; border: 2px solid rgba(255, 255, 255, .85);
+  border-radius: 12px; box-shadow: 0 0 0 999px rgba(0, 0, 0, .28); pointer-events: none;
+}
+.ui-reticle .ui-reticle-hint {
+  position: absolute; bottom: 12px; left: 12px; right: 12px; text-align: center;
+  color: #9fb0a8; font-size: var(--ui-micro);
+}
+.ui-reticle.tall { min-height: 46vh; }
+
+/* ---- 定位卡 ---- */
+.ui-locate { background: var(--surface); border: 1px solid var(--line); border-radius: var(--ui-r-m); padding: 12px 14px; display: grid; gap: 8px; }
+.ui-locate .ui-locate-name { font-size: var(--ui-h2); font-weight: 800; display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
+.ui-locate .ui-locate-name span { color: var(--muted); font-size: var(--ui-meta); font-weight: 600; }
+
+/* ---- 分數列 + 快速分數鍵盤 ---- */
+.ui-scoreline {
+  display: flex; align-items: baseline; gap: 9px;
+  background: var(--surface); border: 1.5px solid var(--green);
+  border-radius: var(--ui-r-s); padding: 10px 14px;
+}
+.ui-scoreline b { font-family: Georgia, "Noto Serif TC", serif; font-size: 30px; }
+.ui-scoreline input {
+  flex: 1; min-width: 0; border: 0; box-shadow: none; background: transparent;
+  font-family: Georgia, "Noto Serif TC", serif; font-size: 26px; font-weight: 700; padding: 0;
+}
+.ui-scoreline input:focus { outline: none; box-shadow: none; }
+
+.ui-pad { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
+.ui-pad.cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.ui-pad button {
+  min-height: var(--ui-touch); border-radius: var(--ui-r-s);
+  border: 1px solid #cfd8d2; background: var(--surface);
+  font: inherit; font-size: 17px; font-weight: 800; color: var(--ink);
+}
+.ui-pad button[aria-pressed="true"] { border-color: var(--green); background: var(--mint); color: var(--green); }
+.ui-pad button.zero { color: var(--danger); border-color: #e8c1bd; }
+.ui-pad button.miss { font-size: var(--ui-meta); }
+.ui-pad button.wide { grid-column: span 2; }
+
+/* ---- 工具群組（測試用，非正式流程）---- */
+.ui-toolbox { border-color: #c9d8f5; }
+.ui-toolbox .ui-acc-body, .ui-toolbox summary { color: var(--ui-tool); }
+.ui-button-tool { background: var(--ui-tool); color: #fff; }
+
+/* ---- 入口屏選項 ---- */
+.ui-pick { display: grid; gap: 10px; }
+.ui-pick option, .ui-pick .ui-pick-opt {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--surface); border: 1.5px solid var(--line);
+  border-radius: var(--ui-r-m); padding: 14px;
+}
+.ui-pick .ui-pick-opt[aria-pressed="true"] { border-color: var(--green); background: var(--mint); }
+.ui-pick .ui-pick-opt b { display: block; font-size: var(--ui-body); }
+.ui-pick .ui-pick-opt small { color: var(--muted); font-size: var(--ui-meta); }
+.ui-pick .ui-pick-opt .ui-pick-count { margin-left: auto; font-family: Georgia, "Noto Serif TC", serif; font-size: 20px; }
+
+/* ---- 表格型號修正（globals 的 th 是 9px）---- */
+.ui-table th { font-size: var(--ui-micro); letter-spacing: .08em; }
+.ui-table td, .ui-table th { padding: 12px 10px; font-size: var(--ui-meta); }
+.ui-table td b { font-size: var(--ui-body); }
+
+/* ---- 響應式：手機收側欄、桌面收底部列 ---- */
+@media (max-width: 680px) {
+  .ui-shell { grid-template-columns: 1fr; }
+  .ui-side { position: static; }
+  .ui-main { padding: 16px 14px 26px; }
+  .ui-pad.cols-6 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (min-width: 681px) {
+  .ui-app { max-width: 520px; margin-inline: auto; border-inline: 1px solid var(--line); }
+}
+
+/* 手機 App 殼必須自己管高度：globals 的 `main { min-height: calc(100vh - 150px) }`
+ * 會把 100dvh 的 App 撐出多餘滾動，並讓底部列被推出手機視口。 */
+main:has(> .ui-app) { min-height: 0; display: flex; flex-direction: column; }
+main:has(> .ui-app) > .ui-app { flex: 1; }
+
+/* 首頁角色卡從 3 張變 4 張（多了一個手機端）：寬螢幕收整排，避免孤兒卡。 */
+@media (min-width: 1080px) {
+  .role-grid { grid-template-columns: repeat(4, 1fr); }
+  .role-card h3 { margin-top: 28px; font-size: 21px; }
+}

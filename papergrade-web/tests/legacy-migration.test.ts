@@ -54,7 +54,7 @@ describe("legacy SQLite migration", () => {
       "0004_paper_token_lifecycle.sql", "0005_discrepancy_reports.sql",
       "0006_grade_governance.sql", "0007_academic_policies.sql",
       "0008_category_weights_and_exports.sql", "0009_legacy_imports.sql",
-      "0010_course_timezone.sql",
+      "0010_course_timezone.sql", "0011_assessment_code.sql",
     ]) {
       await database.exec(await readFile(path.resolve(process.cwd(), "db/migrations", file), "utf8"));
     }
