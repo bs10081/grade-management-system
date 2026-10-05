@@ -93,25 +93,34 @@ def load_roster() -> list[tuple[str, str]]:
     return [(r["student_id"], r["name"]) for r in rows]
 
 
-def assign_stacks(n: int) -> list[tuple[str, str, int, int]]:
-    """把 n 人依列印序填進 A–F 六堆，回 [(堆碼, 形狀, 堆內序, 堆大小)]。"""
-    per, extra = divmod(n, len(STACKS))
-    sizes = [per + (1 if i < extra else 0) for i in range(len(STACKS))]
+def assign_stacks(roster) -> list[tuple[str, str, int, int]]:
+    """每人依【學號】hash 決定 A–F 堆 → 整學期固定，不隨週次/名單順序/退選變動。
+
+    回傳與 roster 同序的 [(堆碼, 形狀, 堆內序, 堆大小)]；堆內序 = 該生在
+    「本週列印序中、同堆的人」裡的第幾位（僅供參考編號，學生靠符號認攤）。
+    """
+    sizes = stack_sizes(roster)
     out: list[tuple[str, str, int, int]] = []
-    idx = 0
-    for (code, shape), size in zip(STACKS, sizes):
-        for k in range(1, size + 1):
-            out.append((code, shape, k, size))
-            idx += 1
-            if idx >= n:
-                return out
+    counters = [0] * len(STACKS)
+    for sid, _name in roster:
+        i = stack_index_for(sid)
+        counters[i] += 1
+        code, shape = STACKS[i]
+        out.append((code, shape, counters[i], sizes[i]))
     return out
 
 
-def stack_sizes(n: int) -> list[int]:
-    """A–F 六堆各自人數（前 extra 堆多 1 人），與 assign_stacks 一致。"""
-    per, extra = divmod(n, len(STACKS))
-    return [per + (1 if i < extra else 0) for i in range(len(STACKS))]
+def stack_index_for(student_no: str) -> int:
+    """學號 → A–F（0–5）。固定 salt，整學期同一套分攤。"""
+    return int(hashlib.sha256(("LA-1151-stack|" + student_no).encode()).hexdigest(), 16) % len(STACKS)
+
+
+def stack_sizes(roster) -> list[int]:
+    """A–F 六堆各自人數（依學號 hash 分攤，與 assign_stacks 一致）。"""
+    sizes = [0] * len(STACKS)
+    for sid, _name in roster:
+        sizes[stack_index_for(sid)] += 1
+    return sizes
 
 
 def make_qr_image(payload: str):
@@ -136,7 +145,7 @@ def build_pdf(out_path: Path, roster, assessment_code: str, title: str,
     line = LINE_MM * mm
 
     manifest: list[dict] = []
-    stacks = assign_stacks(len(roster))
+    stacks = assign_stacks(roster)
 
     for print_order, ((sid, name), (scode, shape, sidx, ssize)) in enumerate(
             zip(roster, stacks), start=1):
@@ -235,6 +244,53 @@ def write_manifest(path: Path, manifest: list[dict]) -> None:
             w.writerow(row)
 
 
+def build_stack_signs_pdf(out_path: Path, roster, assessment_code: str,
+                          title: str, date_str: str, room: str) -> list[str]:
+    """堆別標示：每堆一頁 A4，中間超大符號，讓學生照自己學習單上的符號找攤位。
+
+    只產「有人」的堆（stack_sizes>0）。回傳有人的堆代碼。
+    """
+    pdfmetrics.registerFont(TTFont(CJK_FONT, CJK_FONT_PATH))
+    width, height = A4
+    c = pdfcanvas.Canvas(str(out_path), pagesize=A4)
+    c.setTitle(f"堆別標示 {assessment_code} {date_str}")
+
+    sizes = stack_sizes(roster)
+    codes: list[str] = []
+    for (scode, shape), size in zip(STACKS, sizes):
+        if size == 0:
+            continue
+        codes.append(scode)
+        c.saveState()
+        # 頂部小字：課程（不寫週次/日期 → 這份 PDF 印一次、整學期通用）
+        c.setFont(CJK_FONT, 12)
+        c.drawCentredString(width / 2, height - 30 * mm,
+                            f"{COURSE_NAME}（130028）　堆別標示｜符號整學期固定")
+        # 中央超大符號（學生學習單右上角 QR 下方那一行的符號）
+        c.setFont(CJK_FONT, 300)
+        c.drawCentredString(width / 2, height * 0.42, shape)
+        # 符號下方：堆代碼大字（英文字母用 Helvetica-Bold，「堆」必須用 CJK 字型，
+        # 否則 Helvetica 缺字形會印成 .notdef 方框）
+        c.setFont("Helvetica-Bold", 96)
+        letter_w = c.stringWidth(scode, "Helvetica-Bold", 96)
+        c.setFont(CJK_FONT, 96)
+        han_w = c.stringWidth("堆", CJK_FONT, 96)
+        gap = 18
+        total = letter_w + gap + han_w
+        x0 = (width - total) / 2
+        c.setFont("Helvetica-Bold", 96)
+        c.drawString(x0, height * 0.18, scode)
+        c.setFont(CJK_FONT, 96)
+        c.drawString(x0 + letter_w + gap, height * 0.18, "堆")
+        # 底部小字：這一堆幾人（老師用）
+        c.setFont(CJK_FONT, 14)
+        c.drawCentredString(width / 2, 25 * mm, f"共 {size} 人")
+        c.restoreState()
+        c.showPage()
+    c.save()
+    return codes
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", default="2026-10-05")
@@ -254,14 +310,18 @@ def main() -> int:
     pdf_path = out_dir / f"學習單_線代130028_{stamp}.pdf"
     csv_path = out_dir / f"papergrade-manifest_{stamp}.csv"
     session_path = out_dir / f"papergrade-session_{stamp}.json"
+    signs_path = out_dir / "堆別標示_線代130028.pdf"  # 整學期固定（符號綁定學號），每週重產內容相同
 
     manifest = build_pdf(pdf_path, roster, assessment_code, title,
                          f"{d.year}-{d.month:02d}-{d.day:02d}", args.room)
     write_manifest(csv_path, manifest)
+    sign_codes = build_stack_signs_pdf(signs_path, roster, assessment_code,
+                                       title, f"{d.year}-{d.month:02d}-{d.day:02d}",
+                                       args.room)
 
     assessment_id = f"LA-1151-{assessment_code}"
     session = build_session(assessment_id, assessment_code, title, d, args.room,
-                            roster, manifest, pdf_path, stack_sizes(len(roster)))
+                            roster, manifest, pdf_path, stack_sizes(roster))
     session_path.write_text(json.dumps(session, ensure_ascii=False, indent=2),
                             encoding="utf-8")
 
@@ -272,6 +332,7 @@ def main() -> int:
     print(f"  {len(roster)} 頁（每人一頁）· {size/1024:.0f} KB · 偵測頁數 {pages}")
     print(f"✓ {csv_path}")
     print(f"✓ {session_path}（掃描器載入用）")
+    print(f"✓ {signs_path}（堆別標示，{len(sign_codes)} 頁：{'、'.join(sign_codes)}；整學期固定）")
     sha = hashlib.sha256(data).hexdigest()
     print(f"  PDF SHA-256 {sha[:16]}…")
     print(f"  評量代碼 {assessment_code}｜token 範例 "

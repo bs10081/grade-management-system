@@ -65,3 +65,4 @@ output/
 papergrade-demo/papergrade-session_*.json
 papergrade-demo/worksheet_*.pdf
 papergrade-demo/*學習單*.pdf
+papergrade-demo/stack_signs_*.pdf
