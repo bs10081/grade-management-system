@@ -154,6 +154,7 @@ class TestConsoleGradeSystem:
 
             # 模擬使用者輸入
             inputs = iter([
+                "1",           # 類別：作業
                 "作業一",      # 作業名稱
                 "100",         # 滿分
                 "1.0",         # 權重
@@ -310,17 +311,19 @@ class TestConsoleGradeSystem:
             def mock_input(prompt):
                 call_count[0] += 1
                 if call_count[0] == 1:
-                    return "y"
+                    return "y"       # 建立新作業
                 elif call_count[0] == 2:
-                    return "作業一"
+                    return "1"       # 類別：作業
                 elif call_count[0] == 3:
-                    return "100"
+                    return "作業一"  # 名稱
                 elif call_count[0] == 4:
-                    return "1.0"
+                    return "100"     # 滿分
                 elif call_count[0] == 5:
-                    return ""
+                    return "1.0"     # 權重
                 elif call_count[0] == 6:
-                    return ""
+                    return ""        # 截止日期
+                elif call_count[0] == 7:
+                    return ""        # 說明
                 return ""
 
             monkeypatch.setattr('builtins.input', mock_input)
@@ -629,14 +632,16 @@ class TestConsoleGradeSystem:
                 if call_count[0] == 1:
                     return "0"  # 選擇建立新作業
                 elif call_count[0] == 2:
-                    return "作業二"  # 名稱
+                    return "1"  # 類別：作業
                 elif call_count[0] == 3:
-                    return ""  # 滿分（使用預設）
+                    return "作業二"  # 名稱
                 elif call_count[0] == 4:
-                    return ""  # 權重（使用預設）
+                    return ""  # 滿分（使用預設）
                 elif call_count[0] == 5:
-                    return ""  # 截止日期（跳過）
+                    return ""  # 權重（使用預設）
                 elif call_count[0] == 6:
+                    return ""  # 截止日期（跳過）
+                elif call_count[0] == 7:
                     return ""  # 說明（跳過）
                 return ""
 
@@ -655,7 +660,7 @@ class TestConsoleGradeSystem:
             system = ConsoleGradeSystem()
 
             # 模擬使用者輸入空名稱
-            inputs = iter([""])
+            inputs = iter(["1", ""])  # 類別：作業；空名稱
             monkeypatch.setattr('builtins.input', lambda _: next(inputs))
 
             system._create_assignment()
@@ -670,6 +675,7 @@ class TestConsoleGradeSystem:
 
             # 模擬使用者輸入
             inputs = iter([
+                "1",            # 類別：作業
                 "作業三",       # 名稱
                 "",             # 滿分
                 "",             # 權重

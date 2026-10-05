@@ -95,6 +95,7 @@ class Assignment:
     description: Optional[str]
     created_at: datetime
     category: str = 'assignment'  # 'assignment' 作業 / 'worksheet' 學習單
+    lesson_date: Optional[date] = None  # 上課日期（學習單用：當日請假則 bypass 該份）
 
 
 @dataclass(frozen=True)
@@ -159,7 +160,7 @@ class AttendanceRecord:
     class_id: int
     student_id: int
     date: date
-    record_type: str  # 'absent' or 'late'
+    record_type: str  # 'absent'（曠課） / 'late'（遲到） / 'leave'（請假）
     week_number: Optional[int]
     note: Optional[str]
     recorded_by: int

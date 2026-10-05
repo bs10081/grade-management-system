@@ -38,6 +38,7 @@ def test_console_cli_smoke_is_hermetic(tmp_path):
             "",
             "2",
             "y",
+            "1",
             "CLI作業",
             "100",
             "1.0",

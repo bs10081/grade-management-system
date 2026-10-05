@@ -25,6 +25,9 @@ ABSENT_FILL = PatternFill(                   # 缺考紅底
     start_color="FFFFC7CE", end_color="FFFFC7CE", fill_type="solid"
 )
 ABSENT_FONT = Font(color="FF9C0006")         # 缺考深紅字（Excel 標準 bad 配色）
+LEAVE_FILL = PatternFill(                     # 請假免計藍底
+    start_color="FFDDEBF7", end_color="FFDDEBF7", fill_type="solid"
+)
 STATS_FONT = Font(bold=True)
 STATS_TOP_BORDER = Border(top=Side(style="thin"))
 
@@ -605,8 +608,19 @@ class ExcelService:
             scores = self.grade_service.get_student_assignment_scores(
                 class_id, student.id
             )
+            bypassed_ids = self.grade_service.get_leave_bypassed_assignment_ids(
+                class_id, student.id
+            )
+            has_bypass = False
             col_idx = 4
             for a in items:
+                if a.id in bypassed_ids:
+                    # 請假免計：標示並排除於平均之外
+                    cell = sheet.cell(row_idx, col_idx, "請假")
+                    cell.fill = LEAVE_FILL
+                    has_bypass = True
+                    col_idx += 1
+                    continue
                 score = scores.get(a.name)
                 if score is not None:
                     # 0 分是有記錄的成績，照數字顯示，不標未繳
@@ -617,12 +631,23 @@ class ExcelService:
                 col_idx += 1
 
             if items:
-                sheet.cell(
-                    row_idx, avg_col,
-                    self._category_average_formula(
-                        row_idx, len(items), max_row, weight_row
-                    ),
-                )
+                if has_bypass:
+                    # 共用 weight_row 的試算表公式無法逐列排除某欄，
+                    # 改填服務層算出的權威平均（與「應算份數」一致）。
+                    avg_value = self.grade_service.get_student_assignment_average(
+                        class_id, student.id, category
+                    )
+                    sheet.cell(
+                        row_idx, avg_col,
+                        avg_value if avg_value is not None else "",
+                    )
+                else:
+                    sheet.cell(
+                        row_idx, avg_col,
+                        self._category_average_formula(
+                            row_idx, len(items), max_row, weight_row
+                        ),
+                    )
 
         # 滿分 / 權重 輔助列（供平均公式參照）
         if items:

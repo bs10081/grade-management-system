@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS assignments (
     weight REAL NOT NULL DEFAULT 1.0, -- 在作業類別中的權重
     category TEXT NOT NULL DEFAULT 'assignment' CHECK(category IN ('assignment', 'worksheet')), -- 作業 / 學習單
     due_date DATE,
+    lesson_date DATE, -- 上課日期（學習單用：學生於此日請假則 bypass 該份學習單）
     description TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
@@ -183,7 +184,7 @@ CREATE TABLE IF NOT EXISTS attendance_records (
     class_id INTEGER NOT NULL,
     student_id INTEGER NOT NULL,
     date DATE NOT NULL,
-    record_type TEXT NOT NULL CHECK(record_type IN ('absent', 'late')),
+    record_type TEXT NOT NULL CHECK(record_type IN ('absent', 'late', 'leave')),
     week_number INTEGER,
     note TEXT,
     recorded_by INTEGER NOT NULL,

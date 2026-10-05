@@ -368,18 +368,22 @@ class GradeService:
         max_score: float = 100.0,
         weight: float = 1.0,
         due_date: Optional[date] = None,
-        description: Optional[str] = None
+        description: Optional[str] = None,
+        category: str = "assignment",
+        lesson_date: Optional[date] = None
     ) -> Assignment:
         """
-        建立作業
+        建立作業 / 學習單
 
         Args:
             class_id: 班級 ID
-            name: 作業名稱
+            name: 名稱
             max_score: 滿分
             weight: 權重
             due_date: 截止日期
             description: 說明
+            category: 類別（'assignment' 作業 / 'worksheet' 學習單）
+            lesson_date: 上課日期（學習單用：學生於此日請假則 bypass 該份）
 
         Returns:
             作業物件
@@ -389,16 +393,20 @@ class GradeService:
         weight = float(weight)
         if weight <= 0:
             raise ValueError("weight must be greater than 0")
+        if category not in ("assignment", "worksheet"):
+            raise ValueError(f"Invalid category: {category}")
 
         sql = """
             INSERT INTO assignments
-            (class_id, name, max_score, weight, due_date, description)
-            VALUES (?, ?, ?, ?, ?, ?)
+            (class_id, name, max_score, weight, due_date, description, category, lesson_date)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """
         due_date_str = due_date.isoformat() if due_date else None
+        lesson_date_str = lesson_date.isoformat() if lesson_date else None
         cursor = self.db.execute(
             sql,
-            (class_id, name, max_score, weight, due_date_str, description)
+            (class_id, name, max_score, weight, due_date_str, description,
+             category, lesson_date_str)
         )
 
         row = self.db.fetchone(
@@ -478,13 +486,16 @@ class GradeService:
         每份作業先以滿分換算成百分制再加權平均，
         未繳交的作業依「缺交算 0」政策計 0 分。
 
+        請假 bypass：若學生在某項的 lesson_date 當天有 'leave'（請假）記錄，
+        該項整份排除（不進分子也不進分母），等同「應算份數」少一份。
+
         Args:
             class_id: 班級 ID
             student_id: 學生 ID
             category: 作業類別（'assignment' 作業 / 'worksheet' 學習單）
 
         Returns:
-            百分制平均分數；班上該類別沒有任何項目時回傳 None
+            百分制平均分數；班上該類別沒有任何項目（或全部被請假 bypass）時回傳 None
         """
         sql = """
             SELECT
@@ -494,9 +505,43 @@ class GradeService:
             LEFT JOIN assignment_scores asc
                 ON a.id = asc.assignment_id AND asc.student_id = ?
             WHERE a.class_id = ? AND a.category = ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM attendance_records ar
+                  WHERE ar.class_id = a.class_id
+                    AND ar.student_id = ?
+                    AND ar.record_type = 'leave'
+                    AND a.lesson_date IS NOT NULL
+                    AND ar.date = a.lesson_date
+              )
         """
-        row = self.db.fetchone(sql, (student_id, class_id, category))
+        row = self.db.fetchone(sql, (student_id, class_id, category, student_id))
         return float(row["average"]) if row and row["average"] is not None else None
+
+    def get_leave_bypassed_assignment_ids(
+        self,
+        class_id: int,
+        student_id: int
+    ) -> set[int]:
+        """取得因學生請假而被 bypass 的項目 id 集合。
+
+        即 lesson_date 已設定、且學生於該日有 'leave'（請假）記錄的項目。
+        供報表標示與「應算份數」一致性使用。
+        """
+        sql = """
+            SELECT a.id
+            FROM assignments a
+            WHERE a.class_id = ?
+              AND a.lesson_date IS NOT NULL
+              AND EXISTS (
+                  SELECT 1 FROM attendance_records ar
+                  WHERE ar.class_id = a.class_id
+                    AND ar.student_id = ?
+                    AND ar.record_type = 'leave'
+                    AND ar.date = a.lesson_date
+              )
+        """
+        rows = self.db.fetchall(sql, (class_id, student_id))
+        return {row["id"] for row in rows}
 
     def get_class_assignments(self, class_id: int) -> list[Assignment]:
         """
@@ -905,6 +950,7 @@ class GradeService:
             description=row["description"],
             created_at=datetime.fromisoformat(row["created_at"]),
             category=row["category"],
+            lesson_date=date.fromisoformat(row["lesson_date"]) if row["lesson_date"] else None,
         )
 
     def _row_to_assignment_score(self, row) -> AssignmentScore:
@@ -1025,8 +1071,8 @@ class GradeService:
         self._ensure_semester_unlocked(class_id)
 
         # 驗證 record_type
-        if record_type not in ['absent', 'late']:
-            raise ValueError(f"Invalid record_type: {record_type}. Must be 'absent' or 'late'")
+        if record_type not in ['absent', 'late', 'leave']:
+            raise ValueError(f"Invalid record_type: {record_type}. Must be 'absent', 'late' or 'leave'")
 
         # 驗證日期不是未來
         from datetime import date as date_class

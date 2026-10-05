@@ -287,7 +287,21 @@ def main() -> int:
             stats["scores"] += cur.rowcount
 
         # ---- 5. 課堂互動加分 -----------------------------------------
+        # idempotent：md 的加分表可同人同日多筆（如陳宥孝 9/21 +1×1、陳芋涵 9/21 +1×2），
+        # 所以以「(學生, 日期) 的 md 筆數」對照「DB 內 import_la_roster 來源的筆數」，
+        # 只補差額。重跑不會重複灌入（舊版曾因每次重跑多灌 12 筆）。
+        from collections import Counter
+        seen: Counter = Counter()
         for d, sid, name, n in bonus:
+            key = (sid, d.isoformat())
+            seen[key] += 1
+            have = cur.execute(
+                "select count(*) from daily_interactions "
+                "where class_id=? and student_id=? and date=? and note like '%｜import_la_roster'",
+                (class_id, student_pk[sid], d.isoformat()),
+            ).fetchone()[0]
+            if seen[key] <= have:
+                continue  # 這一筆 DB 已有
             cur.execute(
                 "INSERT INTO daily_interactions "
                 "(class_id, student_id, date, score, note, recorded_by, week_number) "
