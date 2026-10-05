@@ -291,6 +291,43 @@ def build_stack_signs_pdf(out_path: Path, roster, assessment_code: str,
     return codes
 
 
+def build_lookup_pdf(out_path: Path, roster) -> None:
+    """分組快速查詢表：單頁 A4、兩欄、依學號排序，新同學照學號秒查自己在哪堆。"""
+    pdfmetrics.registerFont(TTFont(CJK_FONT, CJK_FONT_PATH))
+    width, height = A4
+    c = pdfcanvas.Canvas(str(out_path), pagesize=A4)
+    c.setTitle("分組快速查詢表 線性代數")
+
+    margin = 15 * mm
+    # 標題
+    c.setFont(CJK_FONT, 18)
+    c.drawCentredString(width / 2, height - 28 * mm, f"{COURSE_NAME}（130028）分組快速查詢表")
+    c.setFont(CJK_FONT, 10.5)
+    c.drawCentredString(width / 2, height - 37 * mm,
+                         "請依學號查找，符號與學習單右上角一致，到對應攤位就座")
+
+    entries = sorted((sid, name, STACKS[stack_index_for(sid)]) for sid, name in roster)
+    per_col = (len(entries) + 1) // 2
+    col_x = [margin, width / 2 + 4 * mm]
+    top_y = height - 50 * mm
+    pitch = 10.6 * mm
+
+    c.setFont(CJK_FONT, 11.5)
+    for i, (sid, name, (scode, shape)) in enumerate(entries):
+        col = 0 if i < per_col else 1
+        row = i if i < per_col else i - per_col
+        x = col_x[col]
+        y = top_y - row * pitch
+        c.drawString(x, y, sid)
+        c.drawString(x + 27 * mm, y, name)
+        # 符號＋堆碼放欄位右側，加大加粗方便遠看
+        c.setFont(CJK_FONT, 15)
+        c.drawRightString(x + 138 * mm, y - 1, f"{shape} {scode}")
+        c.setFont(CJK_FONT, 11.5)
+
+    c.save()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", default="2026-10-05")
@@ -311,6 +348,7 @@ def main() -> int:
     csv_path = out_dir / f"papergrade-manifest_{stamp}.csv"
     session_path = out_dir / f"papergrade-session_{stamp}.json"
     signs_path = out_dir / "堆別標示_線代130028.pdf"  # 整學期固定（符號綁定學號），每週重產內容相同
+    lookup_path = out_dir / "分組快速查詢表_線代130028.pdf"  # 同上，單頁
 
     manifest = build_pdf(pdf_path, roster, assessment_code, title,
                          f"{d.year}-{d.month:02d}-{d.day:02d}", args.room)
@@ -318,6 +356,7 @@ def main() -> int:
     sign_codes = build_stack_signs_pdf(signs_path, roster, assessment_code,
                                        title, f"{d.year}-{d.month:02d}-{d.day:02d}",
                                        args.room)
+    build_lookup_pdf(lookup_path, roster)
 
     assessment_id = f"LA-1151-{assessment_code}"
     session = build_session(assessment_id, assessment_code, title, d, args.room,
@@ -333,6 +372,7 @@ def main() -> int:
     print(f"✓ {csv_path}")
     print(f"✓ {session_path}（掃描器載入用）")
     print(f"✓ {signs_path}（堆別標示，{len(sign_codes)} 頁：{'、'.join(sign_codes)}；整學期固定）")
+    print(f"✓ {lookup_path}（分組快速查詢表，單頁；整學期固定）")
     sha = hashlib.sha256(data).hexdigest()
     print(f"  PDF SHA-256 {sha[:16]}…")
     print(f"  評量代碼 {assessment_code}｜token 範例 "
