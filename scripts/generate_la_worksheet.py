@@ -311,21 +311,39 @@ def build_lookup_pdf(out_path: Path, roster) -> None:
     col_x = [margin, width / 2 + 4 * mm]      # 左欄 15mm、右欄 109mm（A4=210mm）
     col_w = 84 * mm                            # 每欄內容寬度：左欄 15→99、右欄 109→193
     top_y = height - 50 * mm
-    pitch = 10.6 * mm
+    bottom_limit = 26 * mm                      # 表末行至少離紙底 26mm（腳註＋印表機安全邊界）
+    # 動態行距：名單變多時自動收緊，絕不超出頁面（48 人→9.1mm、46 人→9.5mm…上限 10.6mm）
+    pitch = min(10.6 * mm, (top_y - bottom_limit) / max(per_col - 1, 1))
 
+    # 助教等備註用 ※ 標記＋底部腳註，避免長名字壓到符號欄
+    import re as _re
+    def display_name(name: str) -> tuple[str, bool]:
+        m = _re.match(r"^(.+?)（(.+?)）$", name)
+        if m and any(k in m.group(2) for k in ("助教", "旁聽")):
+            return m.group(1) + "※", True
+        return name, False
+
+    footnotes = []
     c.setFont(CJK_FONT, 11.5)
     for i, (sid, name, (scode, shape)) in enumerate(entries):
         col = 0 if i < per_col else 1
         row = i if i < per_col else i - per_col
         x = col_x[col]
         y = top_y - row * pitch
+        disp, is_note = display_name(name)
+        if is_note:
+            footnotes.append(f"{disp.rstrip('※')}（{sid}）")
         c.drawString(x, y, sid)
-        c.drawString(x + 27 * mm, y, name)
+        c.drawString(x + 27 * mm, y, disp)
         # 符號＋堆碼：對齊「本欄」右緣（x+col_w）。
         # ⚠️ 不可用固定絕對位置——兩欄起點不同，會跨欄貼到鄰欄名字上或超出頁面。
         c.setFont(CJK_FONT, 15)
         c.drawRightString(x + col_w, y - 1, f"{shape} {scode}")
         c.setFont(CJK_FONT, 11.5)
+
+    if footnotes:
+        c.setFont(CJK_FONT, 9.5)
+        c.drawString(margin, 20 * mm, "※ 助教（旁聽）：" + "、".join(footnotes))
 
     c.save()
 
