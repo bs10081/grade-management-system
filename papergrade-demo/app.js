@@ -176,6 +176,7 @@
   // ---- 4b. Session mode（真實課堂：載入產生器輸出的 papergrade-session-v1）---
   // 產生器已把 token 內嵌在 session 檔裡，掃描器直接採用，
   // 因此「列印出來的 QR」與「掃描器接受的 token」必然一致，不必自己 mint。
+  let activeSession = null; // 目前載入的 session；null = demo 模式
   function buildInstancesFromSession(sess) {
     const stacks = sess.stacks;
     paperInstances = [];
@@ -255,6 +256,7 @@
     };
     if (sess.tokenAlphabet) ALPHABET = sess.tokenAlphabet;
     salt = saltFor(A.id);
+    activeSession = sess;
 
     buildInstancesFromSession(sess);
     renderAll();
@@ -736,6 +738,21 @@
 
   // ---- 10. Wire-up + restore ---------------------------------------
   function regenerate() {
+    if (activeSession) {
+      // session 模式：重建同一批學習單（token 來自 session，與列印 QR 一致），
+      // 絕不能切回 demo 內建評量——那會讓掃描器認不得已印出的紙本。
+      buildInstancesFromSession(activeSession);
+      renderAll();
+      setStatus(`已重新產生：${A.courseName} ${A.code}｜${paperInstances.length} 份（與列印版一致）`, 'ok');
+      return;
+    }
+    if (A.id !== DATA.assessment.id && paperInstances.length) {
+      // 頁面重載後從 localStorage 還原的 session 狀態（沒有 session 物件）：
+      // 保留目前這批，不切回 demo。
+      renderAll();
+      setStatus(`已重新產生：${A.courseName} ${A.code}｜${paperInstances.length} 份（與列印版一致）`, 'ok');
+      return;
+    }
     buildInstances();
     renderAll();
     setStatus('已重新產生 paper set 與 QR label。', 'ok');
@@ -793,6 +810,7 @@
       A = DATA.assessment;
       ALPHABET = DATA.tokenAlphabet;
       salt = saltFor(A.id);
+      activeSession = null;
       if (!restoreInstances()) buildInstances();
       renderAll();
       currentPaper = null;
