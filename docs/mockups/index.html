@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PaperGrade UI 三套設計方案 · 視覺稿</title>
+<link rel="stylesheet" href="mockups.css" />
+</head>
+<body>
+<div class="doc">
+  <header>
+    <h1>PaperGrade UI 三套設計方案 · 視覺稿</h1>
+    <p>每套方案都有手機版（TA 掃描登分）與電腦版（全功能）。名字與學號為示意假值，非真實學生資料。設計規格與取捨見 <span class="mono">docs/ui-redesign-proposals-2026-10-05.md</span>。</p>
+    <p style="margin-top:14px;padding:12px 14px;border:1px solid #2f6b4f;border-radius:12px;background:#eef7f1;color:#1d4433;">
+      <b>已定案並實作（2026-10-05）：手機走方案 A，電腦走方案 C，範圍只有 <span class="mono">papergrade-web</span>。</b><br />
+      手機端：<span class="mono">/m</span>（選評量）→ <span class="mono">/m/scan</span>（掃）→ <span class="mono">/m/list</span>（單）→ <span class="mono">/m/pack</span>（包）。
+      電腦端：左側欄樹狀導覽（<span class="mono">components/console-nav.tsx</span>）+ 頁內手風琴收纳。
+      分數輸入同時提供快速分數鍵盤與系統鍵盤 + Enter。本頁保留作設計對照，實作以執行中的 app 為準。
+    </p>
+  </header>
+
+  <!-- ==================== 方案 A ==================== -->
+  <section class="scheme">
+    <div class="scheme-head"><span class="tag">A</span><h2>掃描儀表 / Scan Terminal</h2></div>
+    <p class="scheme-lede">手機 = 一台掃描儀表：狀態燈常駐、取景框全高、分數鍵盤在拇指下，零捲動。桌面 = 控制台：左側欄是唯一導覽，角色決定可見群組。</p>
+    <div class="frames">
+
+      <div>
+        <div class="frame-label">A · 手機「掃」</div>
+        <div class="phone"><div class="screen">
+          <div class="statusbar"><span>18:50</span><span>91%</span></div>
+          <div class="statusline" style="--p:66%"><span class="dot"></span><span>線性代數</span><span class="sep">｜</span><span>LA-W05</span><span class="prog"><span class="ring" style="--p:66%"><i>32</i></span>48</span></div>
+          <div class="reticle" style="height:250px;margin:10px 12px;">
+            <div class="frame"></div><div class="qr"></div><div class="hint">對準紙本右上角 QR</div>
+          </div>
+          <div style="padding:0 12px;display:grid;gap:10px;">
+            <div style="background:#fff;border:1px solid var(--line);border-radius:var(--r-m);padding:12px 14px;">
+              <div class="row" style="justify-content:space-between;"><b style="font-size:17px;">林安妤</b><span class="muted mono">41342001</span></div>
+              <div class="row" style="margin-top:6px;"><span class="pill ok">● A-03/09</span><span class="pill">滿分 10</span><span class="pill warn">已登 8 → 覆寫</span></div>
+            </div>
+            <div class="scoreline"><span class="muted">分數</span><b>8</b><span class="muted">/ 10</span></div>
+            <div class="pad">
+              <button class="zero">0</button><button>1</button><button>2</button><button>3</button><button>4</button>
+              <button>5</button><button>6</button><button>7</button><button>8</button><button class="max">9</button>
+              <button class="max" style="grid-column:span 2;">10</button><button>缺登</button><button class="zero">清除</button><button>復原</button>
+            </div>
+            <div class="row"><span class="pill">相機：後鏡頭</span><span class="pill">防重 1.5s</span><span class="pill ok">Beep ✓</span></div>
+          </div>
+          <div style="flex:1"></div>
+          <div class="tabbar"><a class="on" href="#">掃<small>掃描登分</small></a><a href="#">分<small>登分清單</small></a><a href="#">收<small>輸出・設定</small></a></div>
+        </div></div>
+      </div>
+
+      <div>
+        <div class="frame-label">A · 手機「收」（二級選單）</div>
+        <div class="phone"><div class="screen scroll">
+          <div class="statusbar"><span>18:50</span><span>91%</span></div>
+          <div class="statusline"><span class="dot"></span><span>線性代數</span><span class="sep">｜</span><span>LA-W05</span><span class="prog">32/48</span></div>
+          <div style="padding:12px;display:grid;gap:10px;">
+            <h3 style="font-size:var(--t-h2);">這場評量・輸出・設定</h3>
+            <div class="acc">
+              <details open><summary>這場評量</summary><div class="body">
+                <div class="row"><button class="btn sec">載入 Session 檔</button><button class="btn ghost">回到 Demo</button></div>
+                <button class="btn ghost wide">重新產生 Paper Set（48 份）</button>
+                <p class="muted" style="font-size:var(--t-meta);margin:0;">載入後掃描器只接受該場評量 token（locked mode）。</p>
+              </div></details>
+              <details><summary>輸出</summary><div class="body">
+                <div class="row"><button class="btn sec">Manifest CSV</button><button class="btn sec">Grades CSV</button></div>
+                <button class="btn ghost wide">列印 Label Sheet（A4・QR 24mm）</button>
+              </div></details>
+              <details><summary>掃描設定</summary><div class="body">
+                <div class="row"><span class="pill">後鏡頭 ▾</span><span class="pill">防重 1.5s ▾</span></div>
+                <div class="row"><span class="pill ok">Beep ✓</span><span class="pill ok">震動 ✓</span><span class="pill">投影隱私 ○</span></div>
+              </div></details>
+              <details class="toolgroup"><summary>測試工具（關閉）</summary><div class="body">
+                <div class="row"><button class="btn tool">模擬非本評量 token</button><button class="btn tool">模擬非 PaperGrade QR</button></div>
+                <button class="btn danger wide">清除全部成績</button>
+                <p class="muted" style="font-size:var(--t-meta);margin:0;">需先開啟「測試模式」；正式登分不顯示此群。</p>
+              </div></details>
+            </div>
+          </div>
+          <div style="flex:1"></div>
+          <div class="tabbar"><a href="#">掃<small>掃描登分</small></a><a href="#">分<small>登分清單</small></a><a class="on" href="#">收<small>輸出・設定</small></a></div>
+        </div></div>
+      </div>
+
+      <div>
+        <div class="frame-label">A · 手機「分」（依紙本堆）</div>
+        <div class="phone"><div class="screen scroll">
+          <div class="statusbar"><span>18:50</span><span>91%</span></div>
+          <div class="statusline"><span class="dot warn"></span><span>線性代數</span><span class="sep">｜</span><span>LA-W05</span><span class="prog">32/48</span></div>
+          <div style="padding:12px;display:grid;gap:10px;">
+            <div class="chips"><span class="chip on">全部</span><span class="chip">缺登 16</span><span class="chip">重複 3</span><span class="chip">本堆 A</span></div>
+            <div class="stacklist">
+              <div class="stackrow"><div class="head"><span class="shape">●</span>A-09/09<span class="pill ok" style="margin-left:auto;">全登</span></div><div class="bar"><i style="width:100%"></i></div></div>
+              <div class="stackrow gap"><div class="head"><span class="shape">▲</span>B-07/09<span class="pill warn" style="margin-left:auto;">缺 2</span></div><div class="bar"><i style="width:78%"></i></div><div class="who">缺：陳○安 B-08・黃○婷 B-09</div></div>
+              <div class="stackrow gap"><div class="head"><span class="shape">■</span>C-06/09<span class="pill warn" style="margin-left:auto;">缺 3</span></div><div class="bar"><i style="width:66%"></i></div><div class="who">缺：李○翔 C-07・周○宇 C-08・吳○寧 C-09</div></div>
+              <div class="stackrow"><div class="head"><span class="shape">◆</span>D-09/09<span class="pill ok" style="margin-left:auto;">全登</span></div><div class="bar"><i style="width:100%"></i></div></div>
+              <div class="stackrow gap"><div class="head"><span class="shape">⬟</span>E-06/09<span class="pill warn" style="margin-left:auto;">缺 3</span></div><div class="bar"><i style="width:66%"></i></div></div>
+              <div class="stackrow gap"><div class="head"><span class="shape">⬡</span>F-04/08<span class="pill warn" style="margin-left:auto;">缺 4</span></div><div class="bar"><i style="width:50%"></i></div></div>
+            </div>
+          </div>
+          <div style="flex:1"></div>
+          <div class="tabbar"><a href="#">掃<small>掃描登分</small></a><a class="on" href="#">分<small>登分清單</small></a><a href="#">收<small>輸出・設定</small></a></div>
+        </div></div>
+      </div>
+    </div>
+
+    <div class="frame-label" style="margin-top:26px;">A · 電腦版（助教視角 → 老師視角同側欄，多兩群）</div>
+    <div class="desktop">
+      <div class="browser-bar"><span class="dots"><i></i><i></i><i></i></span><span>papergrade.school /scan</span></div>
+      <div class="shell">
+        <aside class="side">
+          <div class="brand"><span class="mark">PG</span><span><b>PaperGrade</b><br><small style="font-size:9px;color:#7d8d85;">紙本成績協作</small></span></div>
+          <div class="group">這場評量</div>
+          <a class="on" href="#">掃描登分</a>
+          <a href="#">登分清單</a>
+          <a href="#">載入 Session</a>
+          <a href="#">重新產生 Paper Set</a>
+          <div class="group">輸出</div>
+          <a href="#">Manifest CSV</a>
+          <a href="#">Grades CSV</a>
+          <a href="#">Label Sheet 列印</a>
+          <a href="#">Code128 分數表</a>
+          <div class="group">治理（老師）</div>
+          <a href="#">改分審核<span class="n">3</span></a>
+          <a href="#">差異回報<span class="n">2</span></a>
+          <a href="#">成績簿權重</a>
+          <a href="#">公布・出席・補考</a>
+          <a href="#">範本</a>
+          <a href="#">紙本作廢・補印</a>
+          <div class="group">稽核</div>
+          <a href="#">操作稽核紀錄</a>
+        </aside>
+        <div class="main">
+          <div class="topbar">
+            <div><p class="eyebrow">SCAN &amp; GRADE</p><h2>線性代數（2026-1）・ LA-W05 第 5 週學習單</h2></div>
+            <div class="right"><span class="pill ok">已登 32 / 48</span><span class="pill">助教｜陳助教 ▾</span><button class="btn sec">投影隱私模式</button></div>
+          </div>
+          <div class="grid3">
+            <div class="card">
+              <h3>相機掃描</h3>
+              <div class="reticle" style="height:230px;"><div class="frame"></div><div class="qr"></div><div class="hint">連續掃描・掃到即定位</div></div>
+              <div class="row" style="margin-top:12px;"><button class="btn">停止相機</button><span class="pill">後鏡頭 ▾</span><span class="pill">防重 1.5s</span></div>
+              <div class="row" style="margin-top:10px;"><input class="mono" placeholder="無相機時：掃描槍 / 手動輸入 token" style="flex:1;min-width:200px;padding:11px 12px;border:1px solid var(--line);border-radius:var(--r-s);" /></div>
+            </div>
+            <div class="card">
+              <h3>目前定位</h3>
+              <p class="eyebrow">PAPER LOCKED</p>
+              <p style="font-family:Georgia,serif;font-size:26px;margin:0 0 10px;">林安妤</p>
+              <div class="stack"><span class="row"><span class="pill ok">● A-03/09</span><span class="pill">滿分 10</span></span>
+              <span class="mono muted">PGD:7K9M4QK</span></div>
+              <div class="scoreline" style="margin-top:14px;"><span class="muted">分數</span><b>8</b><span class="muted">/ 10</span></div>
+              <div class="pad" style="margin-top:10px;grid-template-columns:repeat(6,1fr);">
+                <button class="zero">0</button><button>1</button><button>2</button><button>3</button><button>4</button><button>5</button>
+                <button>6</button><button>7</button><button>8</button><button class="max">9</button><button class="max">10</button><button>缺登</button>
+              </div>
+              <button class="btn lg wide" style="margin-top:12px;">儲存（Enter）</button>
+            </div>
+            <div class="card">
+              <h3>覆寫確認</h3>
+              <div class="note" style="border-style:solid;border-color:#e2c49a;background:#fff8ec;">
+                <b>此紙本已登分</b><br><span class="muted">目前 8 分 → 新分數 9 分</span>
+                <div style="margin-top:10px;display:grid;gap:6px;"><label style="font-size:var(--t-micro);font-weight:700;">覆寫原因</label><input placeholder="例：紙本複核後發現輸入錯誤" style="padding:9px 11px;border:1px solid var(--line);border-radius:var(--r-s);" /></div>
+                <div class="row" style="margin-top:10px;"><button class="btn danger">明確確認覆寫</button><button class="btn ghost">取消</button></div>
+              </div>
+              <h3 style="margin-top:18px;">最近掃描</h3>
+              <div class="stack" style="gap:6px;">
+                <span class="row"><span class="pill ok">林安妤</span><span class="muted" style="font-size:var(--t-micro);">18:49:12</span></span>
+                <span class="row"><span class="pill warn">張○涵・重複</span><span class="muted" style="font-size:var(--t-micro);">18:48:55</span></span>
+                <span class="row"><span class="pill bad">非本評量 token</span><span class="muted" style="font-size:var(--t-micro);">18:48:31</span></span>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="row" style="justify-content:space-between;"><h3>登分清單</h3><div class="chips"><span class="chip on">全部 48</span><span class="chip">缺登 16</span><span class="chip">重複 3</span></div></div>
+            <div class="table-wrap"><table>
+              <thead><tr><th>堆</th><th>Token</th><th>學號</th><th>姓名</th><th>分數</th><th>狀態</th></tr></thead>
+              <tbody>
+                <tr><td>● A-03/09</td><td class="mono">7K9M4QK</td><td>41342001</td><td><b>林安妤</b></td><td><b>8</b></td><td><span class="pill warn">覆寫 v3</span></td></tr>
+                <tr><td>● A-04/09</td><td class="mono">P8F3K2Q</td><td>41342002</td><td><b>張○涵</b></td><td><b>10</b></td><td><span class="pill ok">graded v1</span></td></tr>
+                <tr><td>▲ B-08/09</td><td class="mono">Q2H7XMR</td><td>41342031</td><td><b>陳○安</b></td><td>—</td><td><span class="pill warn">pending</span></td></tr>
+                <tr><td>■ C-07/09</td><td class="mono">R5T9VNB</td><td>41342044</td><td><b>李○翔</b></td><td>—</td><td><span class="pill warn">pending</span></td></tr>
+              </tbody>
+            </table></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 方案 B ==================== -->
+  <section class="scheme">
+    <div class="scheme-head"><span class="tag">B</span><h2>工作檯 / Workbench</h2></div>
+    <p class="scheme-lede">不拆新路由：一頁多面板 + 手風琴收納。保留現況 Georgia 編輯式風格，只做字級階梯、間距系統、收納元件三件事。落地最快、侵入最小。</p>
+    <div class="frames">
+
+      <div>
+        <div class="frame-label">B · 手機（掃描分頁）</div>
+        <div class="phone"><div class="screen scroll">
+          <div class="statusbar"><span>18:50</span><span>91%</span></div>
+          <div style="display:flex;align-items:center;gap:9px;padding:8px 14px;background:#fff;border-bottom:1px solid var(--line);">
+            <span class="dot"></span><b style="font-size:var(--t-meta);">線性代數 LA-W05</b><span class="muted" style="font-size:var(--t-micro);">32/48</span><span style="margin-left:auto;font-size:19px;">⋯</span>
+          </div>
+          <div class="subtabs" style="padding:10px 12px;background:#fff;border-bottom:1px solid var(--line);">
+            <a class="on" href="#">掃描</a><a href="#">登分</a><a href="#">紀錄</a>
+          </div>
+          <div style="padding:12px;display:grid;gap:10px;">
+            <div class="reticle" style="height:180px;"><div class="frame"></div><div class="qr" style="width:70px;height:70px;border-width:6px;"></div><div class="hint">點取景框 → 全螢幕掃描</div></div>
+            <div style="background:#fff;border:1px solid var(--line);border-radius:var(--r-m);padding:12px 14px;">
+              <div class="row" style="justify-content:space-between;"><b style="font-size:16px;">林安妤</b><span class="pill ok">● A-03/09</span></div>
+              <div class="row" style="margin-top:9px;gap:8px;"><input class="mono" value="8" style="flex:1;padding:11px;border:1.5px solid var(--brand);border-radius:var(--r-s);font-size:20px;font-weight:800;" /><button class="btn">儲存 Enter</button></div>
+              <div class="row" style="margin-top:8px;"><button class="btn ghost">缺登 0</button><button class="btn ghost">清除這筆</button><button class="btn ghost">復原</button></div>
+            </div>
+            <div class="acc">
+              <details><summary>這場評量</summary><div class="body"><div class="row"><button class="btn sec">載入 Session</button><button class="btn ghost">回到 Demo</button></div><button class="btn ghost wide">重新產生 Paper Set</button></div></details>
+              <details><summary>輸出</summary><div class="body"><div class="row"><button class="btn sec">Manifest CSV</button><button class="btn sec">Grades CSV</button></div><button class="btn ghost wide">列印 Label Sheet</button></div></details>
+              <details><summary>掃描設定</summary><div class="body"><div class="row"><span class="pill">後鏡頭 ▾</span><span class="pill">防重 1.5s ▾</span><span class="pill ok">Beep ✓</span><span class="pill">投影隱私 ○</span></div></div></details>
+              <details class="toolgroup"><summary>測試工具</summary><div class="body"><div class="row"><button class="btn tool">模擬非本評量</button><button class="btn tool">模擬非 PaperGrade</button></div><button class="btn danger wide">清除全部成績</button></div></details>
+            </div>
+          </div>
+        </div></div>
+      </div>
+
+      <div>
+        <div class="frame-label">B · 手機（登分分頁）</div>
+        <div class="phone"><div class="screen scroll">
+          <div class="statusbar"><span>18:50</span><span>91%</span></div>
+          <div style="display:flex;align-items:center;gap:9px;padding:8px 14px;background:#fff;border-bottom:1px solid var(--line);">
+            <span class="dot warn"></span><b style="font-size:var(--t-meta);">線性代數 LA-W05</b><span class="muted" style="font-size:var(--t-micro);">32/48</span><span style="margin-left:auto;font-size:19px;">⋯</span>
+          </div>
+          <div class="subtabs" style="padding:10px 12px;background:#fff;border-bottom:1px solid var(--line);">
+            <a href="#">掃描</a><a class="on" href="#">登分</a><a href="#">紀錄</a>
+          </div>
+          <div style="padding:12px;display:grid;gap:10px;">
+            <div class="chips"><span class="chip on">全部</span><span class="chip">缺登 16</span><span class="chip">重複 3</span></div>
+            <div class="stacklist">
+              <div class="stackrow"><div class="head"><span class="shape">●</span>A 堆 9/9<span class="pill ok" style="margin-left:auto;">全登</span></div><div class="bar"><i style="width:100%"></i></div></div>
+              <div class="stackrow gap"><div class="head"><span class="shape">▲</span>B 堆 7/9<span class="pill warn" style="margin-left:auto;">缺 2</span></div><div class="bar"><i style="width:78%"></i></div><div class="who">陳○安 B-08・黃○婷 B-09</div></div>
+              <div class="stackrow gap"><div class="head"><span class="shape">■</span>C 堆 6/9<span class="pill warn" style="margin-left:auto;">缺 3</span></div><div class="bar"><i style="width:66%"></i></div><div class="who">李○翔 C-07・周○宇 C-08・吳○寧 C-09</div></div>
+              <div class="stackrow"><div class="head"><span class="shape">◆</span>D 堆 9/9<span class="pill ok" style="margin-left:auto;">全登</span></div><div class="bar"><i style="width:100%"></i></div></div>
+            </div>
+            <div class="note">分頁狀態寫入 <span class="mono">?tab=grades</span>，刷新後保留。</div>
+          </div>
+        </div></div>
+      </div>
+    </div>
+
+    <div class="frame-label" style="margin-top:26px;">B · 電腦版（頂部分頁 + 分頁內 sub-tab + 三級手風琴）</div>
+    <div class="desktop">
+      <div class="browser-bar"><span class="dots"><i></i><i></i><i></i></span><span>papergrade.school /teacher?tab=governance</span></div>
+      <div class="topnav">
+        <a href="#">登分</a><a class="on" href="#">治理</a><a href="#">輸出</a><a href="#">稽核</a>
+        <span style="margin-left:auto;display:flex;gap:9px;align-items:center;"><span class="pill">課程：線性代數 ▾</span><span class="pill">老師｜王老師 ▾</span></span>
+      </div>
+      <div class="main">
+        <div class="topbar"><div><p class="eyebrow">GOVERNANCE</p><h2 class="serif">成績治理與改分審核</h2></div><div class="right"><span class="pill warn">3 件待審</span><span class="pill warn">2 件差異</span></div></div>
+        <div class="subtabs">
+          <a class="on" href="#">改分審核</a><a href="#">差異回報</a><a href="#">成績簿權重</a><a href="#">公布・撤回</a><a href="#">出席</a><a href="#">補考</a><a href="#">範本</a><a href="#">紙本作廢・補印</a>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <h3 class="serif">課程寫入政策</h3>
+            <div class="stack">
+              <div class="row"><span class="pill ok">成績未鎖定</span><span class="pill">改分閾值 2 分</span></div>
+              <label style="font-size:var(--t-micro);font-weight:700;color:#405149;">TA 改鎖定分需老師核准
+                <input value="2" style="margin-top:5px;padding:10px;border:1px solid var(--line);border-radius:var(--r-s);font-weight:400;" /></label>
+              <label style="font-size:var(--t-micro);font-weight:700;color:#405149;">變更原因（必填）
+                <input placeholder="例：期末前放寬覆寫門檻" style="margin-top:5px;padding:10px;border:1px solid var(--line);border-radius:var(--r-s);font-weight:400;" /></label>
+              <button class="btn">更新政策</button>
+            </div>
+          </div>
+          <div class="card">
+            <h3 class="serif">改分審核佇列</h3>
+            <table>
+              <thead><tr><th>學生</th><th>評量</th><th>原 → 新</th><th>申請人</th></tr></thead>
+              <tbody>
+                <tr><td><b>林安妤</b></td><td>LA-W05</td><td class="mono">8 → 9</td><td>陳助教</td></tr>
+                <tr><td><b>張○涵</b></td><td>LA-MID</td><td class="mono">62 → 68</td><td>陳助教</td></tr>
+                <tr><td><b>李○翔</b></td><td>LA-W05</td><td class="mono">— → 5</td><td>陳助教</td></tr>
+              </tbody>
+            </table>
+            <div class="row" style="margin-top:12px;"><button class="btn">核准</button><button class="btn danger">駁回</button><button class="btn ghost">解鎖並使舊申請失效</button></div>
+          </div>
+        </div>
+        <div class="acc">
+          <details><summary>進階：PDF Overlay 參數（位置 / 邊長 / 離紙邊 / 份數 / 每頁）</summary><div class="body"><div class="row"><span class="pill">右上角 ▾</span><span class="pill">24 mm</span><span class="pill">12 mm</span><span class="pill">前 5 份 ▾</span><span class="pill ok">蓋人眼標籤 ✓</span></div><div class="row"><button class="btn sec">預覽第一份</button><button class="btn sec">產生 PDF</button><button class="btn ghost">下載 Overlay Manifest</button></div></div></details>
+          <details class="toolgroup"><summary>測試工具</summary><div class="body"><div class="row"><button class="btn tool">模擬非本評量 token</button><button class="btn tool">模擬非 PaperGrade QR</button></div></div></details>
+          <details><summary>稽核細節（payload）</summary><div class="body"><pre class="mono" style="background:#edf0ec;border-radius:var(--r-s);padding:12px;font-size:var(--t-micro);margin:0;overflow:auto;">{"actor":"assistant","grade_id":"g_41","from":8,"to":9,"version":3,"reason":"紙本複核後發現輸入錯誤"}</pre></div></details>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 方案 C ==================== -->
+  <section class="scheme">
+    <div class="scheme-head"><span class="tag">C</span><h2>雙 App / Two Shells</h2></div>
+    <p class="scheme-lede">手機與桌面是兩個產品：手機有獨立的「選評量」入口屏與底部三頁（掃 / 單 / 包）；桌面是樹狀側欄控制台，每頁只做一件事，待審徽章常駐。共用 lib/domain 與 API。</p>
+    <div class="frames">
+
+      <div>
+        <div class="frame-label">C · 手機入口（選評量）</div>
+        <div class="phone"><div class="screen scroll">
+          <div class="statusbar"><span>18:50</span><span>91%</span></div>
+          <div style="padding:16px 16px 8px;"><p class="eyebrow">TA · 陳助教</p><h2 class="serif" style="font-size:23px;">選擇這場評量</h2><p class="muted" style="font-size:var(--t-meta);margin:6px 0 0;">載入後掃描器只接受該場 token（locked mode）；成績存在該評量自己的命名空間。</p></div>
+          <div style="padding:14px 16px;display:grid;gap:10px;">
+            <div class="pick">
+              <div class="opt on"><div><b>線性代數 LA-W05</b><small>第 5 週學習單・13:30–16:20・滿分 10</small></div><span class="n">0/48</span></div>
+              <div class="opt"><div><b>管理學 MGT-W07</b><small>W07 臨時學習單 Demo・滿分 10</small></div><span class="n">12/53</span></div>
+            </div>
+            <div class="acc">
+              <details><summary>用別的方式帶入</summary><div class="body"><button class="btn sec wide">載入 papergrade-session_*.json</button><div class="row"><input class="mono" placeholder="?session=&lt;path&gt;" style="flex:1;min-width:0;padding:10px;border:1px solid var(--line);border-radius:var(--r-s);" /><button class="btn ghost">帶入</button></div></div></details>
+            </div>
+            <div class="note">掃描前不需要任何設定：相機、防重、beep 都在「包」裡，之後才調。</div>
+            <button class="btn lg wide">開始登分 →</button>
+          </div>
+        </div></div>
+      </div>
+
+      <div>
+        <div class="frame-label">C · 手機掃描（全螢幕，無選單）</div>
+        <div class="phone"><div class="screen">
+          <div class="statusbar"><span>18:50</span><span>91%</span></div>
+          <div style="display:flex;align-items:center;gap:9px;padding:8px 14px;background:var(--ink);color:#fff;font-size:var(--t-meta);">
+            <span style="font-size:16px;">←</span><b>LA-W05</b><span style="margin-left:auto;font-weight:800;">32/48</span><span class="dot"></span>
+          </div>
+          <div class="reticle" style="flex:1;margin:10px 12px;">
+            <div class="frame"></div><div class="qr"></div><div class="hint">掃到即定位・自動 focus 分數條</div>
+          </div>
+          <div style="padding:0 12px;display:grid;gap:9px;">
+            <div class="row" style="justify-content:space-between;"><b style="font-size:18px;">林安妤</b><span class="row"><span class="pill ok">● A-03/09</span><span class="pill">滿分 10</span></span></div>
+            <div class="pad" style="grid-template-columns:repeat(6,1fr);">
+              <button class="zero">0</button><button>1</button><button>2</button><button>3</button><button>4</button><button>5</button>
+              <button>6</button><button>7</button><button class="max">8</button><button class="max">9</button><button class="max">10</button><button>缺登</button>
+            </div>
+            <div class="row"><button class="btn lg" style="flex:2;">儲存</button><button class="btn ghost" style="flex:1;">清除</button><button class="btn ghost" style="flex:1;">復原</button></div>
+            <details style="background:#fff;border:1px solid var(--line);border-radius:var(--r-m);padding:11px 14px;"><summary style="cursor:pointer;font-weight:700;font-size:var(--t-meta);list-style:none;">⌄ 備註 / 覆寫原因</summary><div style="margin-top:9px;display:grid;gap:8px;"><input placeholder="例：遲交、補登" style="padding:10px;border:1px solid var(--line);border-radius:var(--r-s);" /><input placeholder="覆寫原因（覆寫時必填）" style="padding:10px;border:1px solid var(--line);border-radius:var(--r-s);" /></div></details>
+          </div>
+          <div class="tabbar"><a class="on" href="#">掃<small>掃描</small></a><a href="#">單<small>清單</small></a><a href="#">包<small>輸出・設定</small></a></div>
+        </div></div>
+      </div>
+
+      <div>
+        <div class="frame-label">C · 手機「單」（依堆 + 篩選 chips）</div>
+        <div class="phone"><div class="screen scroll">
+          <div class="statusbar"><span>18:50</span><span>91%</span></div>
+          <div style="display:flex;align-items:center;gap:9px;padding:8px 14px;background:var(--ink);color:#fff;font-size:var(--t-meta);">
+            <b>LA-W05</b><span style="margin-left:auto;font-weight:800;">32/48</span><span class="dot warn"></span>
+          </div>
+          <div style="padding:12px;display:grid;gap:10px;">
+            <div class="chips"><span class="chip on">全部</span><span class="chip">缺登 16</span><span class="chip">重複 3</span><span class="chip">本堆 A</span></div>
+            <div class="stacklist">
+              <div class="stackrow"><div class="head"><span class="shape">●</span>A 9/9<span class="pill ok" style="margin-left:auto;">全登</span></div><div class="bar"><i style="width:100%"></i></div></div>
+              <div class="stackrow gap"><div class="head"><span class="shape">▲</span>B 7/9<span class="pill warn" style="margin-left:auto;">缺 2</span></div><div class="bar"><i style="width:78%"></i></div><div class="who">陳○安 B-08 <button class="btn ghost" style="min-height:30px;padding:5px 11px;font-size:var(--t-micro);float:right;">登</button></div><div class="who">黃○婷 B-09 <button class="btn ghost" style="min-height:30px;padding:5px 11px;font-size:var(--t-micro);float:right;">登</button></div></div>
+              <div class="stackrow gap"><div class="head"><span class="shape">■</span>C 6/9<span class="pill warn" style="margin-left:auto;">缺 3</span></div><div class="bar"><i style="width:66%"></i></div><div class="who">李○翔 C-07・周○宇 C-08・吳○寧 C-09</div></div>
+              <div class="stackrow"><div class="head"><span class="shape">◆</span>D 9/9<span class="pill ok" style="margin-left:auto;">全登</span></div><div class="bar"><i style="width:100%"></i></div></div>
+              <div class="stackrow gap"><div class="head"><span class="shape">⬟</span>E 6/9<span class="pill warn" style="margin-left:auto;">缺 3</span></div><div class="bar"><i style="width:66%"></i></div></div>
+              <div class="stackrow gap"><div class="head"><span class="shape">⬡</span>F 4/8<span class="pill warn" style="margin-left:auto;">缺 4</span></div><div class="bar"><i style="width:50%"></i></div></div>
+            </div>
+          </div>
+          <div class="tabbar"><a href="#">掃<small>掃描</small></a><a class="on" href="#">單<small>清單</small></a><a href="#">包<small>輸出・設定</small></a></div>
+        </div></div>
+      </div>
+
+      <div>
+        <div class="frame-label">C · 手機「包」（輸出 / 設定 / 工具）</div>
+        <div class="phone"><div class="screen scroll">
+          <div class="statusbar"><span>18:50</span><span>91%</span></div>
+          <div style="display:flex;align-items:center;gap:9px;padding:8px 14px;background:var(--ink);color:#fff;font-size:var(--t-meta);"><b>LA-W05</b><span style="margin-left:auto;font-weight:800;">32/48</span></div>
+          <div style="padding:12px;display:grid;gap:10px;">
+            <div class="card" style="border-radius:var(--r-m);padding:15px;">
+              <h3 style="font-size:var(--t-h2);">輸出</h3>
+              <div class="stack"><button class="btn sec wide">下載 Manifest CSV（spec §12.8）</button><button class="btn sec wide">下載 Grades CSV</button><button class="btn ghost wide">列印 Label Sheet（A4・QR 24mm）</button></div>
+            </div>
+            <div class="card" style="border-radius:var(--r-m);padding:15px;">
+              <h3 style="font-size:var(--t-h2);">掃描設定</h3>
+              <div class="stack"><div class="row"><span class="pill">後鏡頭 ▾</span><span class="pill">防重 1.5s ▾</span></div><div class="row"><span class="pill ok">Beep ✓</span><span class="pill ok">震動 ✓</span><span class="pill">投影隱私 ○</span></div></div>
+            </div>
+            <div class="card" style="border-radius:var(--r-m);padding:15px;border-color:#c9d8f5;">
+              <h3 style="font-size:var(--t-h2);color:var(--tool);">測試工具</h3>
+              <div class="stack"><div class="row"><button class="btn tool">模擬非本評量 token</button><button class="btn tool">模擬非 PaperGrade QR</button></div><button class="btn danger wide">清除全部成績（長按 2s）</button><p class="muted" style="font-size:var(--t-meta);margin:0;">長按確認：避免教室裡誤點。</p></div>
+            </div>
+          </div>
+          <div class="tabbar"><a href="#">掃<small>掃描</small></a><a href="#">單<small>清單</small></a><a class="on" href="#">包<small>輸出・設定</small></a></div>
+        </div></div>
+      </div>
+    </div>
+
+    <div class="frame-label" style="margin-top:26px;">C · 電腦版（樹狀側欄控制台，每頁一件事）</div>
+    <div class="desktop">
+      <div class="browser-bar"><span class="dots"><i></i><i></i><i></i></span><span>papergrade.school /console/governance/grade-changes</span></div>
+      <div class="shell">
+        <aside class="side">
+          <div class="brand"><span class="mark">PG</span><span><b>PaperGrade</b><br><small style="font-size:9px;color:#7d8d85;">控制台</small></span></div>
+          <div class="group">登分</div>
+          <a href="#">掃描登分</a><a href="#">登分清單</a><a href="#">Code128 分數表</a>
+          <div class="group">治理</div>
+          <a class="on" href="#">改分審核<span class="n">3</span></a><a href="#">差異回報<span class="n">2</span></a><a href="#">成績簿權重</a><a href="#">公布・撤回</a><a href="#">出席</a><a href="#">補考</a>
+          <div class="group">紙本</div>
+          <a href="#">評量範本</a><a href="#">補印</a><a href="#">作廢</a><a href="#">PDF Overlay</a>
+          <div class="group">稽核</div>
+          <a href="#">事件流</a>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div><p class="eyebrow">治理 › 改分審核</p><h2 class="serif">改分審核佇列</h2></div><div class="right"><span class="pill">線性代數（2026-1）▾</span><span class="pill warn">🔔 3 待審</span><span class="pill">老師｜王老師 ▾</span></div></div>
+          <div class="grid2">
+            <div class="card">
+              <h3 class="serif">待審申請</h3>
+              <table>
+                <thead><tr><th>學生</th><th>評量</th><th>原 → 新</th><th>申請人</th><th>版本</th></tr></thead>
+                <tbody>
+                  <tr><td><b>林安妤</b></td><td>LA-W05</td><td class="mono">8 → 9</td><td>陳助教</td><td>v3</td></tr>
+                  <tr><td><b>張○涵</b></td><td>LA-MID</td><td class="mono">62 → 68</td><td>陳助教</td><td>v1</td></tr>
+                  <tr><td><b>李○翔</b></td><td>LA-W05</td><td class="mono">— → 5</td><td>陳助教</td><td>v0</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="card">
+              <h3 class="serif">審核卡</h3>
+              <div class="review-confirm" style="display:grid;gap:8px;padding:15px;border:1px solid #b9d7c8;border-radius:var(--r-m);background:#edf8f2;">
+                <p class="serif" style="font-size:19px;margin:0;">林安妤 8 → 9</p>
+                <small class="muted" style="font-size:var(--t-micro);">LA-W05 第 5 週學習單・滿分 10・grade v3・未鎖定</small>
+                <small class="muted" style="font-size:var(--t-micro);">申請原因：紙本複核後發現輸入錯誤（18:49）</small>
+                <label style="font-size:var(--t-micro);font-weight:700;color:#405149;">裁決說明<textarea style="min-height:60px;margin-top:5px;padding:10px;border:1px solid var(--line);border-radius:var(--r-s);"></textarea></label>
+                <div class="row"><button class="btn">核准</button><button class="btn danger">駁回</button></div>
+              </div>
+              <p class="muted" style="font-size:var(--t-meta);margin-top:12px;">核准 → 寫入 grade v4 + audit event；駁回 → 原成績不變。</p>
+            </div>
+          </div>
+          <div class="metrics">
+            <div class="m"><span>修課人數</span><b>48</b><small>4 個評量</small></div>
+            <div class="m crit"><span>高風險預警</span><b>5</b><small>低於 60% 或缺 2 筆</small></div>
+            <div class="m watch"><span>需要關注</span><b>9</b><small>低於 70% 或缺 1 筆</small></div>
+            <div class="m track"><span>進度穩定</span><b>34</b><small>目前無明顯風險</small></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="scheme">
+    <div class="scheme-head"><span class="tag">對照</span><h2>三套方案重點</h2></div>
+    <div class="legend">
+      <div><b>A 掃描儀表</b>：手機底部三頁（掃/分/收）+ 狀態燈常駐 + 快速分數鍵盤；桌面左側欄四群。成本中，URL 可分享，demo 侵入中。</div>
+      <div><b>B 工作檯</b>：手機頁內分頁（掃/登分/紀錄）+ 手風琴四群；桌面頂部分頁 + sub-tab + 三級手風琴。成本最低，但一頁過載、深度三層、URL 需 query 補。</div>
+      <div><b>C 雙 App</b>：手機獨立入口屏 + 底部三頁（掃/單/包），掃描屏零選單；桌面樹狀側欄、每頁一件事、待審徽章常駐。成本最高，長期最乾淨。</div>
+      <div class="muted">建議：A 的手機版 + C 的桌面版；B 的字級階梯與收納元件是三套共同的地基，可先做。</div>
+    </div>
+  </section>
+</div>
+</body>
+</html>
