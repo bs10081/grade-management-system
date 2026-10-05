@@ -60,3 +60,8 @@ output/
 
 # SMTP 帳密（絕不進版控）
 .env
+
+# PaperGrade 課堂產出（含學生名單 PII，不入版控）
+papergrade-demo/papergrade-session_*.json
+papergrade-demo/worksheet_*.pdf
+papergrade-demo/*學習單*.pdf

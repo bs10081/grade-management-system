@@ -18,8 +18,8 @@
   'use strict';
 
   const DATA = window.PaperGradeData;
-  const A = DATA.assessment;
-  const ALPHABET = DATA.tokenAlphabet;
+  let A = DATA.assessment; // 可被 loadSession() 換成真實課堂評量（線性代數等）
+  let ALPHABET = DATA.tokenAlphabet; // session 可自訂字元集（token 檢查碼用）
   const TOKEN_BODY_LEN = 6; // + 1 check char = 7-char token
   const SCAN_DEBOUNCE_MS = 1500; // suppress same token re-fire (spec §6.5)
   const TOKEN_SPACE = Math.pow(ALPHABET.length, TOKEN_BODY_LEN);
@@ -43,15 +43,17 @@
   const $ = (id) => document.getElementById(id);
 
   // ---- 2. Storage ---------------------------------------------------
-  const K_INSTANCES = `papergrade:${A.id}:instances`;
-  const K_GRADES = `papergrade:${A.id}:grades`;
+  // 命名空間跟著「目前評量」走：換 session 就是換一組獨立成績檔，
+  // 絕不會把線代的分數寫進管理學（反之亦然）。
+  const K_INSTANCES = () => `papergrade:${A.id}:instances`;
+  const K_GRADES = () => `papergrade:${A.id}:grades`;
 
   function loadGrades() {
-    try { return JSON.parse(localStorage.getItem(K_GRADES) || '{}'); }
+    try { return JSON.parse(localStorage.getItem(K_GRADES()) || '{}'); }
     catch { return {}; }
   }
   function saveGrades(grades) {
-    localStorage.setItem(K_GRADES, JSON.stringify(grades));
+    localStorage.setItem(K_GRADES(), JSON.stringify(grades));
   }
 
   // ---- 3. Tokens ----------------------------------------------------
@@ -84,7 +86,8 @@
     return ALPHABET[sum];
   }
 
-  const salt = hashString(A.id) % TOKEN_SPACE;
+  const saltFor = (assessmentId) => hashString(assessmentId) % TOKEN_SPACE;
+  let salt = saltFor(A.id);
   // Fingerprint of the seed data. If data.js is edited (roster / stacks /
   // maxScore), this changes and invalidates the cached instances on reload —
   // otherwise we'd silently serve stale labels/tokens (and orphan grades,
@@ -167,12 +170,106 @@
       instanceByToken.set(token, inst);
     });
 
-    localStorage.setItem(K_INSTANCES, JSON.stringify({ version: DATA_VERSION, instances: paperInstances }));
+    localStorage.setItem(K_INSTANCES(), JSON.stringify({ version: DATA_VERSION, instances: paperInstances }));
+  }
+
+  // ---- 4b. Session mode（真實課堂：載入產生器輸出的 papergrade-session-v1）---
+  // 產生器已把 token 內嵌在 session 檔裡，掃描器直接採用，
+  // 因此「列印出來的 QR」與「掃描器接受的 token」必然一致，不必自己 mint。
+  function buildInstancesFromSession(sess) {
+    const stacks = sess.stacks;
+    paperInstances = [];
+    instanceByToken.clear();
+
+    sess.roster.forEach((s, i) => {
+      let stackIdx = 0, withinStack = 0;
+      for (let k = 0; k <= i; k++) {
+        if (withinStack >= stacks[stackIdx].target && stackIdx < stacks.length - 1) {
+          stackIdx++; withinStack = 0;
+        }
+        withinStack++;
+      }
+      const stack = stacks[stackIdx];
+      const printOrder = i + 1;
+      const token = String(sess.tokens[i] || '').toUpperCase();
+      if (!token) throw new Error(`session tokens[${i}] 缺失`);
+      const inst = {
+        paperInstanceId: `pi-${sess.assessment.id}-${String(printOrder).padStart(3, '0')}`,
+        paperPageId: `pp-${sess.assessment.id}-${String(printOrder).padStart(3, '0')}-1`,
+        token,
+        humanCode: humanCode(token),
+        payload: `PGD:${token}`,
+        pageNo: 1,
+        printOrder,
+        stackCode: stack.code,
+        stackIndex: withinStack,
+        stackSize: stack.target,
+        stackShape: stack.shape,
+        stackShapeName: stack.shapeName,
+        studentNo: s.studentNo,
+        studentName: s.name,
+        department: s.department || '',
+        assessmentId: sess.assessment.id,
+        assessmentCode: sess.assessment.code,
+        assessmentTitle: sess.assessment.title,
+        courseName: sess.assessment.courseName,
+        maxScore: sess.assessment.maxScore,
+        generationMode: sess.assessment.generationMode,
+      };
+      paperInstances.push(inst);
+      instanceByToken.set(token, inst);
+    });
+    localStorage.setItem(K_INSTANCES(), JSON.stringify({
+      version: sessionVersion(sess), instances: paperInstances,
+    }));
+  }
+
+  function sessionVersion(sess) {
+    return hashString(JSON.stringify({
+      a: sess.assessment, r: sess.roster, s: sess.stacks, t: sess.tokens,
+    })) >>> 0;
+  }
+
+  // 載入一份 session：換評量 → 換 instances → 換成績命名空間。
+  function loadSession(sess) {
+    if (!sess || sess.schemaVersion !== 'papergrade-session-v1') {
+      throw new Error('不是 papergrade-session-v1 檔案');
+    }
+    const a = sess.assessment;
+    if (!a || !a.id || !a.code || !a.maxScore) throw new Error('assessment 欄位不完整');
+    if (!Array.isArray(sess.roster) || !sess.roster.length) throw new Error('roster 是空的');
+    if (!Array.isArray(sess.tokens) || sess.tokens.length !== sess.roster.length) {
+      throw new Error(`tokens(${(sess.tokens || []).length}) 與 roster(${sess.roster.length}) 人數不符`);
+    }
+    if (!Array.isArray(sess.stacks) || !sess.stacks.length) throw new Error('stacks 是空的');
+    if (sess.tokenAlphabet && sess.tokenAlphabet.length !== ALPHABET.length) {
+      throw new Error(`tokenAlphabet 長度 ${sess.tokenAlphabet.length} != ${ALPHABET.length}`);
+    }
+
+    A = {
+      id: a.id, courseName: a.courseName, courseCode: a.courseCode,
+      code: a.code, title: a.title, maxScore: a.maxScore,
+      generationMode: a.generationMode || 'session',
+      paperRequired: a.paperRequired !== false,
+      lessonDate: a.lessonDate || '', room: a.room || '',
+    };
+    if (sess.tokenAlphabet) ALPHABET = sess.tokenAlphabet;
+    salt = saltFor(A.id);
+
+    buildInstancesFromSession(sess);
+    renderAll();
+    $('gradePanel').innerHTML = '<p class="muted">已載入課堂 session。掃描或手動輸入 token 開始登分。</p>';
+    currentPaper = null;
+    recentScans = [];
+    renderRecent();
+    refreshUndoBtn();
+    setStatus(`已載入：${A.courseName} ${A.code} ${A.title}｜${paperInstances.length} 份紙本`, 'ok');
+    return paperInstances.length;
   }
 
   function restoreInstances() {
     try {
-      const saved = JSON.parse(localStorage.getItem(K_INSTANCES) || 'null');
+      const saved = JSON.parse(localStorage.getItem(K_INSTANCES()) || 'null');
       // Only reuse the cache if it matches the current data.js fingerprint.
       if (saved && saved.version === DATA_VERSION && Array.isArray(saved.instances) && saved.instances.length) {
         paperInstances = saved.instances;
@@ -671,6 +768,45 @@
     $('manualResolveBtn').onclick = () => manualResolve();
     $('manualToken').onkeydown = (e) => { if (e.key === 'Enter') manualResolve(); };
 
+    // ---- session 載入（檔案選取 / ?session= 自動載入）----
+    const setSessStatus = (msg, kind) => {
+      const el = $('sessionStatus');
+      if (el) { el.className = 'status ' + (kind || ''); el.innerHTML = msg; }
+    };
+    const applySession = (obj, label) => {
+      try {
+        const n = loadSession(obj);
+        setSessStatus(`已載入 <b>${escapeHtml(label)}</b>：${escapeHtml(A.courseName)} ${escapeHtml(A.code)} ${escapeHtml(A.title)}｜${n} 份紙本｜評量 ID <span class="token">${escapeHtml(A.id)}</span>`, 'ok');
+        return true;
+      } catch (err) {
+        setSessStatus('載入失敗：' + escapeHtml((err && err.message) || String(err)), 'bad');
+        return false;
+      }
+    };
+    $('loadSessionBtn').onclick = async () => {
+      const f = $('sessionFile').files && $('sessionFile').files[0];
+      if (!f) { setSessStatus('請先選擇 papergrade-session_*.json 檔案。', 'warn'); return; }
+      try { applySession(JSON.parse(await f.text()), f.name); }
+      catch (e) { setSessStatus('檔案不是有效 JSON：' + escapeHtml(e.message), 'bad'); }
+    };
+    $('backToDemoBtn').onclick = () => {
+      A = DATA.assessment;
+      ALPHABET = DATA.tokenAlphabet;
+      salt = saltFor(A.id);
+      if (!restoreInstances()) buildInstances();
+      renderAll();
+      currentPaper = null;
+      $('gradePanel').innerHTML = '<p class="muted">已回到 Demo 評量。</p>';
+      setSessStatus('已回到內建 Demo 評量。', 'warn');
+    };
+
+    const qs = new URLSearchParams(location.search).get('session');
+    if (qs) {
+      fetch(qs).then((r) => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
+        .then((obj) => applySession(obj, qs))
+        .catch((e) => setSessStatus(`自動載入 ${escapeHtml(qs)} 失敗：${escapeHtml(e.message)}`, 'bad'));
+    }
+
     const sel = $('cameraSelect');
     if (sel) sel.onchange = () => { stopScanner(); startScanner(sel.value); };
 
@@ -690,7 +826,7 @@
   }
 
   // expose a tiny surface for quick console/debugging + tests
-  window.PaperGrade = { buildInstances, mintToken, normalizeToken, get instances() { return paperInstances; } };
+  window.PaperGrade = { buildInstances, mintToken, normalizeToken, loadSession, get instances() { return paperInstances; }, get assessment() { return A; } };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);

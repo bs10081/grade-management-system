@@ -55,6 +55,26 @@
       </div>
     </section>
 
+    <!-- 1b. Session loader（真實課堂：載入產生器的 session 檔） -->
+    <section class="grid">
+      <div class="card span-12 no-print">
+        <h2>1b. 載入課堂 Session（線性代數學習單）</h2>
+        <p class="muted" style="margin-top:0;font-size:12px;">
+          用 <span class="token">scripts/generate_la_worksheet.py</span> 產生學習單時會一併輸出
+          <span class="token">papergrade-session_&lt;日期&gt;.json</span>。
+          載入後掃描器只接受<b>該場評量</b>的 token（locked mode），成績存在該評量自己的命名空間，
+          不會動到管理學。也可用網址參數自動載入：
+          <span class="token">?session=&lt;path&gt;</span>。
+        </p>
+        <div class="row mt">
+          <input type="file" id="sessionFile" accept=".json,application/json" style="flex:1;min-width:240px;" />
+          <button id="loadSessionBtn">載入 Session</button>
+          <button id="backToDemoBtn" class="ghost">回到 Demo 評量</button>
+        </div>
+        <div id="sessionStatus" class="status">尚未載入 session（目前為內建 Demo 評量）。</div>
+      </div>
+    </section>
+
     <!-- 2. Scanner + grade entry -->
     <section class="grid">
       <div class="card span-7 no-print">
