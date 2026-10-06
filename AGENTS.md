@@ -139,6 +139,10 @@ Docker/Postgres: `papergrade-web/compose.yaml` (needs `PAPERGRADE_DB_PASSWORD`, 
 - Locks/states map to status codes: `COURSE_LOCKED`/`GRADE_LOCKED` = 423, conflicts = 409, `RATE_LIMITED` = 429 with `retry-after`.
 - **Opaque tokens**: `crypto.randomBytes` → alphabet `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no `0/O/1/I/L`) + generalized-Damm check character (`lib/domain/token.ts`). Payloads carry no name, student ID, course, or assessment ID.
 - Authorization is role-based and ownership-checked on every read; foreign student tokens return `404 TOKEN_NOT_FOUND` (identical to nonexistent) to block enumeration.
+- **Three auth modes** (`lib/auth/config.ts`): `demo` (右上角切換身分，只給隔離展示站)、`local` (帳號密碼：學生用 `student_id`、教職用 `app_users.username`，scrypt 憑證在 `user_credentials`，session 走 `web_sessions`)、`oidc` (學校 IdP + PKCE)。非 demo 模式一律用 `APPLICATION_SESSION_COOKIE` + `getCurrentUser()`。
+- **Page gating lives in section layouts** (`app/ta`, `app/m`, `app/teacher`, `app/audit`, `app/student`, `app/p` → `requireRoles(roles, returnTo)` in `lib/auth/page-guard.ts`): 未登入 → `/api/auth/login?returnTo=…`，身分不符 → `/auth/error?code=FORBIDDEN`。Guarded layouts MUST `export const dynamic = "force-dynamic"`，否則 build 時（無 env）會被當成靜態頁預渲染，正式環境直接吐出快取的已登入畫面。
+- **Redirects and cookies are request-derived, never `PAPERGRADE_BASE_URL`-derived.** Use `requestOrigin(request)` + `cookieSecure(origin)` from `lib/auth/config.ts` for any in-app redirect or session cookie; `PAPERGRADE_BASE_URL` is only for OIDC `redirect_uri` and printed QR URLs. `Host` is client-controlled, so every request must pass `isHostAllowed` (`PAPERGRADE_ALLOWED_HOSTS`, default loopback-only) → 400 `INVALID_HOST`. CSRF rule for auth POSTs: if an `Origin` header is present it MUST equal the request's own origin.
+- Client-side QR payload stripping is `lib/scan-token.ts` (`extractScannedToken`) — never import `lib/domain/token` in client components (top-level `node:crypto`).
 - SQL schema changes go in `papergrade-web/db/migrations/NNNN_*.sql`, applied by `npm run db:migrate`.
 
 ## Important Files

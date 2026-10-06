@@ -33,6 +33,10 @@ function optionalText(value: unknown): string | undefined {
   return value == null ? undefined : String(value);
 }
 
+function optionalNumber(value: unknown): number | undefined {
+  return value == null ? undefined : number(value);
+}
+
 function iso(value: unknown): string {
   if (value instanceof Date) return value.toISOString();
   return new Date(String(value)).toISOString();
@@ -64,7 +68,7 @@ export async function loadDatabaseState(client: SqlClient, keys: TokenProtection
        c.policy_version ORDER BY c.id`,
   );
   const assessmentsResult = await client.query<Row>(
-    `SELECT id, course_id, code, title, category, max_score, weight, risk_threshold, created_from_template_id,
+    `SELECT id, course_id, code, title, category, max_score, paper_max_score, weight, risk_threshold, created_from_template_id,
        lesson_date, makeup_for_assessment_id, score_policy, assessment_date, results_state,
        results_published_at, results_published_by, publication_version
      FROM assessments ORDER BY id`,
@@ -81,8 +85,8 @@ export async function loadDatabaseState(client: SqlClient, keys: TokenProtection
      FROM grades ORDER BY id`,
   );
   const templatesResult = await client.query<Row>(
-    `SELECT id, course_id, name, description, assessment_title, category, max_score,
-       weight, risk_threshold, version, created_by
+    `SELECT id, course_id, name, description, assessment_title, category, max_score, paper_max_score,
+       weight, risk_threshold, lesson_date, version, created_by
      FROM course_templates ORDER BY id`,
   );
   const auditResult = await client.query<Row>(
@@ -152,6 +156,7 @@ export async function loadDatabaseState(client: SqlClient, keys: TokenProtection
     assessments: assessmentsResult.rows.map((row) => ({
       id: text(row.id), courseId: text(row.course_id), code: optionalText(row.code), title: text(row.title),
       category: text(row.category), maxScore: number(row.max_score), weight: number(row.weight),
+      paperMaxScore: optionalNumber(row.paper_max_score),
       riskThreshold: number(row.risk_threshold),
       createdFromTemplateId: optionalText(row.created_from_template_id),
       lessonDate: row.lesson_date == null ? undefined : dateOnly(row.lesson_date),
@@ -186,7 +191,9 @@ export async function loadDatabaseState(client: SqlClient, keys: TokenProtection
       id: text(row.id), courseId: text(row.course_id), name: text(row.name),
       description: text(row.description), assessmentTitle: text(row.assessment_title),
       category: text(row.category), maxScore: number(row.max_score), weight: number(row.weight),
+      paperMaxScore: optionalNumber(row.paper_max_score),
       riskThreshold: number(row.risk_threshold), version: number(row.version), createdBy: text(row.created_by),
+      lessonDate: row.lesson_date == null ? undefined : dateOnly(row.lesson_date),
     })),
     auditEvents: auditResult.rows.map((row) => ({
       id: text(row.id), courseId: text(row.course_id), actorId: text(row.actor_id),
@@ -267,11 +274,11 @@ function changed(left: unknown, right: unknown): boolean {
 async function insertTemplate(client: SqlClient, item: CourseTemplate) {
   await client.query(
     `INSERT INTO course_templates
-      (id, course_id, name, description, assessment_title, category, max_score, weight,
-       risk_threshold, version, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      (id, course_id, name, description, assessment_title, category, max_score, paper_max_score, weight,
+       risk_threshold, lesson_date, version, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
     [item.id, item.courseId, item.name, item.description, item.assessmentTitle, item.category,
-      item.maxScore, item.weight, item.riskThreshold, item.version, item.createdBy],
+      item.maxScore, item.paperMaxScore ?? null, item.weight, item.riskThreshold, item.lessonDate ?? null, item.version, item.createdBy],
   );
 }
 
@@ -411,11 +418,12 @@ export async function flushDatabaseState(
     if (!before) {
       await client.query(
         `INSERT INTO assessments
-          (id, course_id, code, title, category, max_score, weight, risk_threshold, created_from_template_id,
+          (id, course_id, code, title, category, max_score, paper_max_score, weight, risk_threshold, created_from_template_id,
            lesson_date, makeup_for_assessment_id, score_policy, assessment_date, results_state,
            results_published_at, results_published_by, publication_version)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-        [item.id, item.courseId, item.code ?? null, item.title, item.category, item.maxScore, item.weight,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+        [item.id, item.courseId, item.code ?? null, item.title, item.category, item.maxScore,
+          item.paperMaxScore ?? null, item.weight,
           item.riskThreshold, item.createdFromTemplateId ?? null, item.lessonDate ?? null,
           item.makeupForAssessmentId ?? null, item.scorePolicy ?? null, item.assessmentDate ?? null,
           item.resultsState, item.resultsPublishedAt ?? null, item.resultsPublishedBy ?? null,
@@ -612,13 +620,13 @@ export async function seedDatabase(
   for (const assessment of state.assessments) {
     await client.query(
       `INSERT INTO assessments
-        (id, course_id, code, title, category, max_score, weight, risk_threshold, created_from_template_id,
+        (id, course_id, code, title, category, max_score, paper_max_score, weight, risk_threshold, created_from_template_id,
          lesson_date, makeup_for_assessment_id, score_policy, assessment_date, results_state,
          results_published_at, results_published_by, publication_version)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
        ON CONFLICT (id) DO NOTHING`,
       [assessment.id, assessment.courseId, assessment.code ?? null, assessment.title, assessment.category,
-        assessment.maxScore, assessment.weight, assessment.riskThreshold,
+        assessment.maxScore, assessment.paperMaxScore ?? null, assessment.weight, assessment.riskThreshold,
         assessment.createdFromTemplateId ?? null, assessment.lessonDate ?? null,
         assessment.makeupForAssessmentId ?? null, assessment.scorePolicy ?? null,
         assessment.assessmentDate ?? null, assessment.resultsState,

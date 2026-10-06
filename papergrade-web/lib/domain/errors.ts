@@ -17,6 +17,8 @@ export const errors = {
   tokenRevoked: () => new DomainError("TOKEN_REVOKED", 410, "此紙本已作廢。"),
   invalidToken: () => new DomainError("INVALID_TOKEN", 400, "token 格式或檢查碼錯誤。"),
   invalidScoreCode: () => new DomainError("INVALID_SCORE_CODE", 400, "不是有效的成績條碼。"),
+  invalidHost: (host: string) =>
+    new DomainError("INVALID_HOST", 400, "此主機名稱不在允許清單（PAPERGRADE_ALLOWED_HOSTS）內。", { host }),
   overwriteRequired: (details: Record<string, unknown>) =>
     new DomainError("OVERWRITE_CONFIRMATION_REQUIRED", 409, "此成績已存在，覆寫前必須明確確認。", details),
   versionConflict: (details: Record<string, unknown>) =>

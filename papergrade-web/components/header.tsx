@@ -7,7 +7,7 @@ import { apiFetch } from "@/lib/client-api";
 import { SessionSwitcher } from "./session-switcher";
 import type { Role } from "@/lib/domain/types";
 
-type Session = { mode: "demo" | "oidc"; current: { displayName: string; role: string } | null };
+type Session = { mode: "demo" | "oidc" | "local"; current: { displayName: string; role: string } | null };
 
 type NavEntry = { href: string; label: string; roles: Role[] };
 
@@ -18,6 +18,7 @@ type NavEntry = { href: string; label: string; roles: Role[] };
  * - 其餘頁面（首頁、學生端、紙本查詢）維持精簡列，且**只列該角色用得到的項目**：
  *   學生不會看到「老師總覽／稽核」，助教不會看到治理頁。權限由 API 把關，
  *   導覽不該把用不到的入口擺在學生眼前。
+ * - 未登入時不列任何角色入口（點了也只會被路由守門導向登入頁），只給登入。
  */
 const SHELL_ROUTES = ["/m", "/ta", "/teacher", "/audit"];
 
@@ -39,7 +40,7 @@ export function Header() {
   }, []);
 
   const role = session?.current?.role as Role | undefined;
-  const items = NAV.filter((item) => (role ? item.roles.includes(role) : true));
+  const items = NAV.filter((item) => (role ? item.roles.includes(role) : false));
 
   return (
     <header className="site-header">
@@ -55,6 +56,9 @@ export function Header() {
                 {item.label}
               </Link>
             ))}
+            {!role && session && (
+              <Link href="/login">登入</Link>
+            )}
           </nav>
         )}
         <SessionSwitcher />

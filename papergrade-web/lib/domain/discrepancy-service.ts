@@ -4,6 +4,7 @@ import type { Repository } from "@/lib/repository/repository";
 import type { DiscrepancyReport, User } from "./types";
 import { errors } from "./errors";
 import { assertValidToken } from "./token";
+import { paperScoreRange, scoreScale } from "./scale";
 
 export function createDiscrepancyReport(
   repo: Repository,
@@ -27,10 +28,13 @@ export function createDiscrepancyReport(
   if (!grade || grade.score == null) {
     throw errors.validation("系統尚無可供核對的成績。");
   }
-  if (!Number.isFinite(physicalScore) || physicalScore < 0 || physicalScore > assessment.maxScore) {
-    throw errors.validation(`紙本分數必須介於 0 與 ${assessment.maxScore} 之間。`);
+  // 學生看的是紙上分數（學習單印 10 分），系統記的是成績簿尺度（100 分制）。
+  const scale = scoreScale(assessment);
+  const range = paperScoreRange(assessment);
+  if (!Number.isFinite(physicalScore) || physicalScore < 0 || physicalScore > range.max) {
+    throw errors.validation(range.message.replace("成績必須", "紙本分數必須"));
   }
-  if (physicalScore === grade.score) throw errors.validation("紙本與系統成績一致，不需建立差異回報。");
+  if (scale.toSystem(physicalScore) === grade.score) throw errors.validation("紙本與系統成績一致，不需建立差異回報。");
   const scope = `${actor.id}:${paper.id}:report-discrepancy`;
   const fingerprint = createHash("sha256")
     .update(`${paper.id}\0${grade.version}\0${physicalScore}\0${note}`).digest("hex");
@@ -105,6 +109,6 @@ function reportView(repo: Repository, report: DiscrepancyReport) {
   return {
     ...report,
     student: { id: student?.id, displayName: student?.displayName, studentId: student?.studentId },
-    assessment: { id: assessment?.id, title: assessment?.title, maxScore: assessment?.maxScore },
+    assessment: { id: assessment?.id, title: assessment?.title, maxScore: assessment?.maxScore, paperMaxScore: assessment ? scoreScale(assessment).paperMaxScore : undefined },
   };
 }

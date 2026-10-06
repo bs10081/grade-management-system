@@ -15,8 +15,10 @@
     "backup:db": "bash scripts/backup-postgres.sh",
     "restore:drill": "bash scripts/restore-drill.sh",
     "auth:bind": "tsx scripts/bind-identity.ts",
+    "auth:credentials": "tsx scripts/set-credentials.ts",
     "legacy:export": "python3 scripts/export-legacy-sqlite.py",
-    "legacy:import": "tsx scripts/import-legacy-plan.ts"
+    "legacy:import": "tsx scripts/import-legacy-plan.ts",
+    "papers:bind-printed": "tsx scripts/bind-printed-tokens.ts"
   },
   "dependencies": {
     "bwip-js": "^4.7.0",

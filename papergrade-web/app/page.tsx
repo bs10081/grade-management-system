@@ -26,7 +26,7 @@ export default function Home() {
       </section>
 
       <section className="role-section page-width">
-        <div className="section-heading"><div><p className="eyebrow">ONE SYSTEM, FOUR VIEWS</p><h2>同一筆資料，為每個角色做對的事</h2></div><p>請先從右上角登入；本機展示模式可切換測試身分，正式環境使用學校 OIDC。</p></div>
+        <div className="section-heading"><div><p className="eyebrow">ONE SYSTEM, FOUR VIEWS</p><h2>同一筆資料，為每個角色做對的事</h2></div><p>請先從右上角登入：學生用學號、助教與老師用帳號。未登入連到任何工作區都只會回到登入頁。</p></div>
         <div className="role-grid">
           {roles.map((role) => <Link href={role.href} className="role-card" key={role.n}><div><span className="role-number">{role.n}</span><span className="category-pill">{role.label}</span></div><h3>{role.title}</h3><p>{role.body}</p><strong>{role.action} <span>↗</span></strong></Link>)}
         </div>

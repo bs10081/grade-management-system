@@ -25,7 +25,7 @@ export function AppChrome({ children }: { children: ReactNode }) {
       <main>{children}</main>
       <footer>
         <span>PaperGrade Web</span>
-        <span>OIDC · PostgreSQL · Ownership · Audit · Optimistic lock</span>
+        <span>帳號密碼／OIDC 登入 · PostgreSQL · Ownership · Audit · Optimistic lock</span>
       </footer>
     </>
   );

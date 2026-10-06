@@ -2,6 +2,7 @@ import type { Repository } from "@/lib/repository/repository";
 import type { User } from "./types";
 import { requireStaff } from "@/lib/auth";
 import { errors } from "./errors";
+import { scoreScale } from "./scale";
 
 export type GradingRowStatus = "graded" | "missing" | "locked";
 
@@ -47,6 +48,7 @@ export function getGradingList(repo: Repository, actor: User, courseId: string, 
     title: assessment.title,
     category: assessment.category,
     maxScore: assessment.maxScore,
+    paperMaxScore: scoreScale(assessment).paperMaxScore,
     weight: assessment.weight,
     assessmentDate: assessment.assessmentDate ?? assessment.lessonDate ?? null,
     resultsState: assessment.resultsState,
@@ -101,6 +103,7 @@ export function getGradingList(repo: Repository, actor: User, courseId: string, 
           title: selected.title,
           category: selected.category,
           maxScore: selected.maxScore,
+          paperMaxScore: scoreScale(selected).paperMaxScore,
           resultsState: selected.resultsState,
           resultsPublished: selected.resultsState === "published",
           ...summaryFor(selected.id),

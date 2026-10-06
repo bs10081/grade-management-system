@@ -8,7 +8,7 @@ PaperGrade Web 是一個可直接執行的 Next.js App Router Application，完�
 
 ### 學生端
 
-- 以 demo 學生 session 登入後，只能列出自己的 paper instances。
+- 學生以學號登入後，只能列出自己的 paper instances；掃自己的紙本 QR 直接進入核對頁。
 - 掃描／開啟 `/p/[opaque-token]` 時再次做 session 與 ownership 檢查。
 - 有效但屬於其他學生的 token 與不存在 token 一律回 `404 TOKEN_NOT_FOUND`，避免枚舉。
 - 可輸入考卷上手寫的實體分數，在瀏覽器本地和系統登記分數比對。
@@ -32,7 +32,7 @@ PaperGrade Web 是一個可直接執行的 Next.js App Router Application，完�
 - `/teacher/gradebook` 管理六類 course category weights；分類內先按 assessment item weight 平均，再以實際存在分類的權重總和作總成績分母，完整保留舊版 `with_total` 語意，不強迫權重合計為 100。
 - 成績簿可建立 Excel-ready UTF-8 BOM CSV；每次匯出會防試算表公式注入，並保存 SHA-256、權重版本、評量公布版本與 grade versions 的 audit snapshot。
 - 每筆預警提供具體原因（例如低於 60%、尚缺幾筆成績）。
-- `/teacher/templates` 可建立課程專屬評量範本，封裝類別、滿分、權重與預警線。
+- `/teacher/templates` 可建立課程專屬評量範本，封裝類別、滿分、權重、預警線與上課日期（`lessonDate`，選填 `YYYY-MM-DD`）；套用時一併帶入評量的 `lessonDate`。
 - 套用範本會建立 assessment，並為課程內每位學生產生新的 cryptographically random opaque token。
 - `/audit` 僅老師可看，呈現 actor、action、old/new value、note 與 timestamp。
 - `/teacher/papers` 支援 QR 補印與作廢；補印原子建立新版本並使舊 token `superseded`，作廢與補印都要求原因、冪等鍵與 audit。
@@ -53,7 +53,7 @@ npm install
 npm run dev
 ```
 
-開啟 <http://localhost:3100>（`dev`/`start` 固定 `-p 3100 -H 0.0.0.0`；3000 已被本機的 new-api 容器佔走），從右上角選擇學生、助教或老師 Demo 身分。Demo session cookie 為 HttpOnly、SameSite=Strict，五分鐘後失效。
+開啟 <http://localhost:3100>（`dev`/`start` 固定 `-p 3100 -H 0.0.0.0`；3000 已被本機的 new-api 容器佔走）。`PAPERGRADE_AUTH_MODE=local` 時從右上角「登入」進入：學生用學號、助教與老師用帳號，憑證由 `npm run auth:credentials` 建立。只有明確設定 `PAPERGRADE_AUTH_MODE=demo`（外加正式環境的 `PAPERGRADE_ALLOW_DEMO_AUTH=1`）才會出現右上角的 Demo 身分切換；Demo session cookie 為 HttpOnly、SameSite=Strict，五分鐘後失效。
 
 Production build：
 
@@ -89,6 +89,7 @@ npm audit --omit=dev
 - 請假回溯 bypass、補考三種採計、未公布防洩漏、publication preview checksum 漂移阻擋。
 - PostgreSQL migration、AES-GCM token-at-rest、transaction rollback、補印 lifecycle、discrepancy reconciliation 與改分治理落盤。
 - OIDC flow cookie tamper／expiry、server session revoke、rate limit 與 proxy trust boundary。
+- 帳號密碼登入：scrypt 加鹽驗證、學號／帳號雙識別、帳號不存在與密碼錯誤同訊息同成本、初始密碼批次產生、路由守門的角色分組。
 
 ## 架構
 
@@ -126,6 +127,10 @@ token 由 Node.js `crypto.randomBytes` 產生，使用排除 `0/O/1/I` 的 Base3
 
 | Endpoint | 權限 | 說明 |
 |---|---|---|
+| `POST /api/auth/local/login` | public | 帳號密碼登入（`local` 模式）：Origin 必須等於請求自己的 origin、帳號 5 次／分鐘、網路 120 次／分鐘 |
+| `GET /api/auth/login` / `POST /api/auth/logout` | 登入流程 | `local` 導向 `/login`；`oidc` 走 PKCE；登出先撤銷伺服器端 session 再清 cookie |
+| `GET /api/session` | public | 目前登入身分與認證模式 |
+| `GET/POST /api/demo/session` | 僅 demo 模式 | 展示站身分切換；其他模式一律 404 |
 | `GET /api/student/papers` | student | 僅本人 papers |
 | `GET /api/student/papers/[token]` | student owner | 本人成績核對 |
 | `GET /api/papers/resolve?token=` | owner 或 course staff | 角色感知 resolve |
@@ -149,6 +154,12 @@ token 由 Node.js `crypto.randomBytes` 產生，使用排除 `0/O/1/I` 的 Base3
 | `POST /api/papers/[id]/reissue` | teacher | 補印新 token、舊 token superseded |
 | `POST /api/papers/[id]/revoke` | teacher | 永久作廢紙本 token |
 
+站內導向與 session cookie 一律以「這次請求的 Host」為基準（`lib/auth/config.ts:requestOrigin`），
+所以 Tailscale IP、MagicDNS 名稱、LAN IP 與學校 domain 同時可用，不會被打回 `PAPERGRADE_BASE_URL`。
+Host 必須落在 `PAPERGRADE_ALLOWED_HOSTS`（預設只有 loopback），否則 400 `INVALID_HOST`；
+cookie 的 `Secure` 跟著請求協定走（https 加密、http 可用）。`PAPERGRADE_BASE_URL` 只在
+`oidc` 模式（`redirect_uri` 精確比對）與列印 QR 網址時必要。
+
 ## 舊 SQLite 遷移
 
 來源全程以 SQLite `mode=ro` 與 `PRAGMA query_only=ON` 開啟。先產生具 source SHA-256 與 canonical payload checksum 的 plan／report，再由明確 gate 執行 PostgreSQL transaction：
@@ -168,10 +179,48 @@ npm run legacy:import -- --plan /secure/migration/legacy-plan.json --apply
 
 `--apply` 另需 `DATABASE_URL` 與兩把 token keys，且必須先跑 `db:migrate`。匯入會拒絕重複 source/checksum、course ID 衝突與學號衝突；所有 row count 與每位學生總成績均通過後才 commit。完整操作與目前 53 人資料核對結果見 [遷移文件](../docs/migration-from-grade-tui.md)。
 
+## 紙本 token 綁定（`npm run papers:bind-printed`）
+
+`scripts/generate_la_worksheet.py` 印的學習單用 **legacy** token（7 字元，由評量代碼雙射推導，寫進 `papergrade-session_*.json`）；web 端套用範本時自己 mint 一批 **current** token（11 字元，`randomBytes`）。兩批 token 沒有交集，所以「先印紙、後建評量」的順序下，學生手上那張 QR 在 web 端查不到，掃碼直接 `TOKEN_NOT_FOUND`。
+
+綁定沿用 `reissuePaper` 語意：舊紙本轉 `superseded`、新紙本 `version + 1` 帶紙上 token，逐筆寫 audit，一次 SERIALIZABLE 交易完成。預設 dry-run，`--commit` 才寫入；名單有任何學號在課程找不到使用者就整批不寫。
+
+```bash
+docker compose run --rm -v "$PWD/../papergrade-demo:/data:ro" web \
+  npm run papers:bind-printed -- \
+  --session /data/papergrade-session_20261005.json \
+  --course-id legacy-a36a2864b6e2-class-2 \
+  --assessment-id <assessment-uuid> --commit
+```
+
+已綁定的學生會列在 `已綁定`，重複執行安全。行為測試見 `tests/bind-printed-tokens.test.ts`。
+
+## 紙本滿分與系統滿分（`paper_max_score`）
+
+學習單印出來是 **10 分**（`generate_la_worksheet.py` 的 `maxScore`，也是 `import_la_grades.py` 讀 session 得到的滿分），成績簿卻以 **100 分**為基準（第 1～3 週就是 100）。兩邊塞在同一個 `max_score` 一定要選邊，所以拆成兩個欄位：
+
+|欄位|語意|誰用它|
+|---|---|---|
+|`assessments.max_score`|系統／成績簿尺度|總成績加權、預警線、CSV 匯出、學生portal 顯示|
+|`assessments.paper_max_score`|紙本尺度|登分輸入界線、Code128 驗證、學生紙本比對|
+
+登分時輸入值以**紙本尺度**驗證，入帳前換算：`system = paper × max_score / paper_max_score`。助教掃 `PGSCORE:8`，資料庫記 80/100，總成績按 80% 計。audit 的 `newValue` 同時留 `paperScore` 與 `paperMaxScore`，紙上分數可追溯。
+
+`paper_max_score` 為 NULL 代表紙本尺度等於系統尺度——既有評量（含第 1～3 週、管理學全部評量）行為完全不變，不需要回填、也不需要換算歷史成績。手機匯出的 CSV 會**換算回紙本尺度**，`score`/`max_score` 是 8/10，才不會被 `import_la_grades.py` 以 `0–10` 擋掉。
+
+建立範本時填「紙本滿分」（`POST /api/templates` 的 `paperMaxScore`），套用後評量就帶著映射；表單預設 100/10。行為測試見 `tests/paper-scale.test.ts`。
+
+```bash
+# 既有評量補上映射（無 API，直接 SQL；risk_threshold 是系統尺度）
+docker exec papergrade-database-1 psql -U papergrade -d papergrade -c "
+UPDATE assessments SET max_score=100, paper_max_score=10, risk_threshold=60 WHERE id='<uuid>';"
+```
+
 ## 已知限制與下一步
 
 - 預設 `MemoryRepository` 仍是刻意隔離的 demo adapter；設定 `PAPERGRADE_REPOSITORY=postgres` 後可使用具 migration、AES-GCM token 保護、SERIALIZABLE transaction、版本條件與 rollback integration tests 的 PostgreSQL adapter。部署方式見 [docs/postgresql-deployment.md](docs/postgresql-deployment.md)。
-- Demo session switcher 只允許本機展示模式。設定 `PAPERGRADE_AUTH_MODE=oidc` 後，系統改用 Authorization Code + PKCE、state/nonce、加密 flow cookie、PostgreSQL hashed server session 與明確的 issuer/subject 身分綁定；`/api/demo/session` 會關閉。正式環境若未設定 OIDC，除非是明確隔離的展示站，否則啟動時拒絕 demo auth。
+- 認證有三種模式：`demo`（右上角切換身分，只給隔離展示站）、`local`（帳號密碼 + scrypt + 伺服器端 session，本機／系內自架用）、`oidc`（學校 IdP：Authorization Code + PKCE、state/nonce、加密 flow cookie、hashed server session 與 issuer/subject 綁定）。非 demo 模式下頁面依角色守門：未登入導向 `/login`，身分不符導向 `/auth/error?code=FORBIDDEN`。正式環境若未設定 OIDC 也未設定 local，啟動時拒絕 demo auth。
+- `local` 模式的帳號與密碼由 `npm run auth:credentials` 維運（預設 dry-run，`--commit` 才寫入）；學生初始密碼可批次產生，明文只出現在該次輸出。尚無自助改密碼頁面，遺失密碼需由管理人員重設。
 - 相機即時解碼已提供 `BarcodeDetector` progressive enhancement、多碼拒絕與 1.5 秒防重；仍需在目標 iOS／Android 裝置做權限、後鏡頭、Code128 與低光源實機矩陣，必要時加入 ZXing fallback。
 - 已完成舊 TUI category-weight、教師 CSV 與真實 SQLite migration runner；仍須由資料負責人在正式 PostgreSQL 備份後核准 `--apply`。排程化異地備份、真實還原演練、離線佇列、正式資料保留政策，以及校方真實 IdP 驗收仍屬 production hardening。
 - 目前 PostgreSQL adapter 為 correctness-first：寫入以全域 transaction advisory lock 串行，且每次載入完整 domain snapshot。資料量與併發提高前，須依 aggregate 拆成窄查詢／窄交易 repository。

@@ -243,3 +243,18 @@ main:has(> .ui-app) > .ui-app { flex: 1; }
   .role-grid { grid-template-columns: repeat(4, 1fr); }
   .role-card h3 { margin-top: 28px; font-size: 21px; }
 }
+
+/* 登入頁：表單就是 hero 的第二欄，沿用同一套品牌排版，不再另開一套 shell。 */
+.hero.compact { min-height: 520px; }
+.login-form { display: grid; gap: 11px; padding: 30px; align-content: center; }
+.login-form label { color: var(--muted); font-size: 11px; font-weight: 750; }
+.login-form .notice { margin: 2px 0 0; }
+.login-form .privacy-copy { margin-top: 6px; line-height: 1.7; }
+
+/* 學生端：左欄改成「身分卡 + 掃碼卡」的直式堆疊，右欄維持紙本清單。 */
+.student-side { display: grid; gap: 18px; align-content: start; }
+.student-scan { padding: 22px; display: grid; gap: 11px; }
+.student-scan h3 { margin: 0; font: 20px Georgia, serif; }
+.student-manual { display: grid; gap: 8px; }
+.student-manual label { color: var(--muted); font-size: 11px; font-weight: 750; }
+.student-manual input { width: 100%; font-family: ui-monospace, monospace; letter-spacing: .07em; }

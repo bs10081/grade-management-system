@@ -11,8 +11,10 @@ export interface TemplateInput {
   assessmentTitle: string;
   category: string;
   maxScore: number;
+  paperMaxScore?: number;
   weight: number;
   riskThreshold: number;
+  lessonDate?: string;
 }
 
 export function listTemplates(repo: Repository, actor: User, courseId: string) {
@@ -75,8 +77,10 @@ export function applyTemplate(
     title: appliedTitle,
     category: template.category,
     maxScore: template.maxScore,
+    paperMaxScore: template.paperMaxScore,
     weight: template.weight,
     riskThreshold: template.riskThreshold,
+    lessonDate: template.lessonDate,
     createdFromTemplateId: template.id,
     resultsState: "draft" as const,
     publicationVersion: 1,

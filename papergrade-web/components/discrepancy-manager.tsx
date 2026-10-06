@@ -14,7 +14,7 @@ type Report = {
   createdAt: string;
   resolutionNote?: string;
   student: { displayName?: string; studentId?: string };
-  assessment: { title?: string; maxScore?: number };
+  assessment: { title?: string; maxScore?: number; paperMaxScore?: number };
 };
 
 export function DiscrepancyManager() {
@@ -49,8 +49,8 @@ export function DiscrepancyManager() {
       <thead><tr><th>學生／評量</th><th>紙本</th><th>系統</th><th>狀態</th><th>說明／處理</th></tr></thead>
       <tbody>{reports.map((report) => <tr key={report.id}>
         <td><strong>{report.student.displayName}</strong><small>{report.student.studentId} · {report.assessment.title}</small></td>
-        <td><strong className="overall-score">{report.physicalScore}</strong></td>
-        <td>{report.systemScore}<small>grade v{report.gradeVersion}</small></td>
+        <td><strong className="overall-score">{report.physicalScore}</strong><small>／ {report.assessment.paperMaxScore ?? report.assessment.maxScore}</small></td>
+        <td>{report.systemScore}<small>／ {report.assessment.maxScore} · grade v{report.gradeVersion}</small></td>
         <td><span className={`risk-pill ${report.status === "open" ? "watch" : "on_track"}`}>{report.status}</span></td>
         <td>{report.note || "未填說明"}{report.status === "open" ? <div className="button-row">
           <button className="button primary" onClick={() => resolve(report, "resolved")}>已更正／已核對</button>

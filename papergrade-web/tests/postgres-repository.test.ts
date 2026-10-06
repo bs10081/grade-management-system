@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { PGlite, type Transaction } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -6,7 +6,7 @@ import { recordGrade } from "@/lib/domain/grade-service";
 import { reviewGradeChangeRequest, updateCourseGovernance } from "@/lib/domain/grade-governance-service";
 import { publicationPreview, recordAttendance, setAssessmentPublication } from "@/lib/domain/academic-policy-service";
 import { createCourseGradeExport } from "@/lib/domain/export-service";
-import { applyTemplate } from "@/lib/domain/template-service";
+import { applyTemplate, createTemplate } from "@/lib/domain/template-service";
 import { reissuePaper } from "@/lib/domain/paper-lifecycle-service";
 import { createDiscrepancyReport, resolveDiscrepancyReport } from "@/lib/domain/discrepancy-service";
 import { tokenFromBody } from "@/lib/domain/token";
@@ -34,7 +34,10 @@ describe("PostgreSQL snapshot repository", () => {
 
   beforeEach(async () => {
     database = new PGlite();
-    const migrations = ["0001_papergrade_core.sql", "0002_oidc_sessions.sql", "0003_rate_limits.sql", "0004_paper_token_lifecycle.sql", "0005_discrepancy_reports.sql", "0006_grade_governance.sql", "0007_academic_policies.sql", "0008_category_weights_and_exports.sql", "0009_legacy_imports.sql", "0010_course_timezone.sql", "0011_assessment_code.sql"];
+    // 與 scripts/migrate.ts 相同：直接讀目錄，新增 migration 不會讓測試清單過時。
+    const migrations = (await readdir(path.resolve(process.cwd(), "db/migrations")))
+      .filter((file) => file.endsWith(".sql"))
+      .sort();
     for (const file of migrations) {
       await database.exec(await readFile(path.resolve(process.cwd(), "db/migrations", file), "utf8"));
     }
@@ -132,15 +135,21 @@ describe("PostgreSQL snapshot repository", () => {
     await database.transaction(async (transaction) => {
       await withSqlSnapshotRepository(sqlClient(transaction), "write", keys, (repo) => {
         const teacher = repo.findUser("user-teacher")!;
-        return applyTemplate(repo, teacher, "template-weekly-quiz", 1, "postgres-template-1", "第 3 週作業");
+        const template = createTemplate(repo, teacher, DEMO_COURSE_ID, {
+          name: "第五週學習單", description: "課後掃碼登分", assessmentTitle: "第 5 週作業（10/5）",
+          category: "worksheet", maxScore: 100, weight: 1, riskThreshold: 60, lessonDate: "2026-10-05",
+        });
+        return applyTemplate(repo, teacher, template.id, 1, "postgres-template-1", "第 5 週作業（10/5）");
       });
     });
 
     const state = await loadDatabaseState(sqlClient(database), keys);
-    const assessment = state.assessments.find((item) => item.title === "第 3 週作業");
+    const assessment = state.assessments.find((item) => item.title === "第 5 週作業（10/5）");
     expect(assessment).toBeDefined();
+    expect(assessment?.lessonDate).toBe("2026-10-05");
+    expect(state.templates.find((item) => item.name === "第五週學習單")?.lessonDate).toBe("2026-10-05");
     expect(state.papers.filter((paper) => paper.assessmentId === assessment?.id)).toHaveLength(4);
-    expect(state.auditEvents).toHaveLength(1);
+    expect(state.auditEvents).toHaveLength(2);
   });
 
   it("atomically supersedes an old QR and protects the replacement token", async () => {

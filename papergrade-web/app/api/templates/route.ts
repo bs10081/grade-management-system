@@ -16,8 +16,10 @@ const schema = z.object({
   assessmentTitle: z.string().trim().min(2).max(100),
   category: z.string().trim().min(2).max(40),
   maxScore: z.number().positive().max(1000),
+  paperMaxScore: z.number().positive().max(1000).optional(),
   weight: z.number().nonnegative().max(100),
   riskThreshold: z.number().nonnegative().max(1000),
+  lessonDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "上課日期格式應為 YYYY-MM-DD。").optional(),
 });
 
 export async function GET(request: NextRequest) {
@@ -38,6 +40,9 @@ export async function POST(request: NextRequest) {
     const { courseId, ...input } = schema.parse(await request.json());
     if (input.riskThreshold > input.maxScore) {
       throw errors.validation("預警分數不可高於滿分。", { maxScore: input.maxScore });
+    }
+    if (input.paperMaxScore != null && input.paperMaxScore > input.maxScore) {
+      throw errors.validation("紙本滿分不可高於系統滿分。", { maxScore: input.maxScore, paperMaxScore: input.paperMaxScore });
     }
     return ok(await withRepository("write", (repo) => createTemplate(repo, actor, courseId, input)), { status: 201 });
   } catch (error) {

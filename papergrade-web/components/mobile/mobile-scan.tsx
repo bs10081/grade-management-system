@@ -6,13 +6,14 @@ import { useSearchParams } from "next/navigation";
 import { ScanEngine, scanBeep } from "../scan-engine";
 import { loadMobileSettings, saveMobileContext, saveMobileSettings, type MobileSettings } from "../mobile-settings";
 import { apiFetch } from "@/lib/client-api";
+import { extractScannedToken } from "@/lib/scan-token";
 
 type Paper = {
   paperId: string;
   token: string;
   paperVersion: number;
   course: { id: string; name: string; term: string };
-  assessment: { id: string; title: string; category: string; maxScore: number };
+  assessment: { id: string; title: string; category: string; maxScore: number; paperMaxScore: number };
   student: { id: string; displayName: string; studentId: string };
   grade: {
     state: string; score: number | null; status: string; version: number;
@@ -32,39 +33,14 @@ type ApiFailure = Error & { code?: string; details?: Record<string, unknown> };
 
 type Tone = "ok" | "warn" | "bad";
 
-/** 短碼字元集（不含 0/1/I/O，含 L），涵蓋 current 32 字元與 legacy 31 字元兩代。 */
-const TOKEN_PATTERN = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{7,16}$/;
-
 const UNDO_STACK_CAP = 20;
-
-/**
- * 掃描值 → 裸短碼。
- *
- * 不 import `lib/domain/token`：那份模組頂層 import `node:crypto`，進客戶端 bundle 會炸。
- * 這裡只做「剝外殼」：`PGD:TOKEN`、完整網址、`/p/<token>` 路徑、`ABC-DEF-G` 人眼格式
- * 都還原成大寫短碼；檢查碼由伺服器驗證（`assertValidToken`），手機端不複製校驗邏輯。
- * 回傳空字串代表這不是 PaperGrade 條碼。
- */
-function extractToken(raw: string): string {
-  let candidate = raw.trim().toUpperCase().replace(/^PGD:/, "");
-  if (/^https?:\/\//i.test(candidate)) {
-    try {
-      candidate = new URL(candidate).pathname.split("/").filter(Boolean).at(-1) ?? "";
-    } catch {
-      return "";
-    }
-  }
-  if (candidate.startsWith("/")) candidate = candidate.split("/").filter(Boolean).at(-1) ?? "";
-  const bare = candidate.replace(/[^0-9A-Z]/g, "");
-  return TOKEN_PATTERN.test(bare) ? bare : "";
-}
 
 /** 掃描值是否像 PaperGrade 條碼（紙本 QR 或成績 Code128）。 */
 function looksLikeScan(raw: string): boolean {
   const upper = raw.trim().toUpperCase();
   if (!upper) return false;
   if (upper.startsWith("PGSCORE:")) return true;
-  return Boolean(extractToken(upper));
+  return Boolean(extractScannedToken(upper));
 }
 
 function scoreFromCode(raw: string): number | null {
@@ -125,8 +101,8 @@ export function MobileScan() {
       notify("bad", "✗ 分數必須是 0 以上的整數。");
       return false;
     }
-    if (value > paper.assessment.maxScore) {
-      notify("bad", `✗ 分數不能超過滿分 ${paper.assessment.maxScore}。`);
+    if (value > paper.assessment.paperMaxScore) {
+      notify("bad", `✗ 分數不能超過紙本滿分 ${paper.assessment.paperMaxScore}。`);
       return false;
     }
     if (options.confirmOverwrite && (options.reason ?? overwriteReason).trim().length < 3) {
@@ -186,7 +162,7 @@ export function MobileScan() {
   }, [paper, note, overwriteReason, notify, refreshProgress]);
 
   const resolve = useCallback(async (raw: string) => {
-    const token = extractToken(raw);
+    const token = extractScannedToken(raw);
     if (!token) return;
     setBusy(true);
     try {
@@ -248,8 +224,8 @@ export function MobileScan() {
       notify("bad", "✗ 先掃紙本 QR 定位，再掃成績條碼。");
       return false;
     }
-    if (fromCode > paper.assessment.maxScore) {
-      notify("bad", `✗ 條碼分數 ${fromCode} 超過滿分 ${paper.assessment.maxScore}。`);
+    if (fromCode > paper.assessment.paperMaxScore) {
+      notify("bad", `✗ 條碼分數 ${fromCode} 超過紙本滿分 ${paper.assessment.paperMaxScore}。`);
       return false;
     }
     setScore(String(fromCode));
@@ -282,7 +258,7 @@ export function MobileScan() {
 
   const padScores = useMemo(() => {
     if (!paper) return [];
-    return Array.from({ length: paper.assessment.maxScore + 1 }, (_, index) => index);
+    return Array.from({ length: paper.assessment.paperMaxScore + 1 }, (_, index) => index);
   }, [paper]);
 
   function onScoreKey(event: React.KeyboardEvent<HTMLInputElement>) {
@@ -341,7 +317,7 @@ export function MobileScan() {
                 <span className="mono">{paper.student.studentId}</span>
               </div>
               <div className="ui-chips">
-                <span className="ui-chip" aria-pressed>滿分 {paper.assessment.maxScore}</span>
+                <span className="ui-chip" aria-pressed>{paper.assessment.paperMaxScore === paper.assessment.maxScore ? `滿分 ${paper.assessment.maxScore}` : `紙本 ${paper.assessment.paperMaxScore} 分 · 系統 ${paper.assessment.maxScore} 分制`}</span>
                 <span className="ui-chip" aria-pressed>紙本 v{paper.paperVersion}</span>
                 <span className="ui-chip" aria-pressed={paper.grade.score !== null}>
                   {paper.grade.score === null ? "未登分" : `已登 ${paper.grade.score} · v${paper.grade.version}`}
@@ -362,7 +338,7 @@ export function MobileScan() {
                 onKeyDown={onScoreKey}
                 placeholder="0"
               />
-              <b>/ {paper.assessment.maxScore}</b>
+              <b>/ {paper.assessment.paperMaxScore}</b>
             </div>
 
             <div className={`ui-pad ${padScores.length > 25 ? "cols-6" : ""}`}>
@@ -370,7 +346,7 @@ export function MobileScan() {
                 <button
                   key={value}
                   type="button"
-                  className={value === 0 ? "zero" : value === paper.assessment.maxScore ? "wide" : undefined}
+                  className={value === 0 ? "zero" : value === paper.assessment.paperMaxScore ? "wide" : undefined}
                   aria-pressed={score === String(value)}
                   disabled={busy}
                   onClick={() => tapScore(value)}

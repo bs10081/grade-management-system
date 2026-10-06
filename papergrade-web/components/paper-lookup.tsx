@@ -20,11 +20,15 @@ export function PaperLookup({ token }: { token: string }) {
       .catch((reason: Error) => setError(reason.message));
   }, [token]);
 
+  // 紙上分數是紙本尺度（學習單印 10 分），系統成績是成績簿尺度（100 分制）；
+  // 比對前先把紙本分數換算成系統尺度，和伺服端 `createDiscrepancyReport` 同一個規則。
+  const systemOfPhysical = (paperScore: number) =>
+    paperScore * (paper!.assessment.maxScore / paper!.assessment.paperMaxScore);
   const comparison = useMemo(() => {
     if (!paper || physical === "" || paper.grade.score == null) return null;
     const value = Number(physical);
     if (!Number.isFinite(value)) return null;
-    return value === paper.grade.score ? "match" : "mismatch";
+    return systemOfPhysical(value) === paper.grade.score ? "match" : "mismatch";
   }, [paper, physical]);
 
   if (error) return <EmptyState title="無法開啟這份紙本" message={`${error} 請確認登入身分與紙本 ownership。`} />;
@@ -60,7 +64,7 @@ export function PaperLookup({ token }: { token: string }) {
       ) : paper.permissions.isOwner ? (
         <section className="comparison-box">
           <label htmlFor="physical-score">考卷上老師／助教寫的實體分數</label>
-          <div className="comparison-input"><input id="physical-score" type="number" min="0" max={paper.assessment.maxScore} value={physical} onChange={(event) => setPhysical(event.target.value)} placeholder="請輸入紙上分數" /><span>/ {paper.assessment.maxScore}</span></div>
+          <div className="comparison-input"><input id="physical-score" type="number" min="0" max={paper.assessment.paperMaxScore} value={physical} onChange={(event) => setPhysical(event.target.value)} placeholder="請輸入紙上分數" /><span>/ {paper.assessment.paperMaxScore}</span></div>
           {paper.grade.score == null && <p className="notice neutral">系統尚未登記成績，暫時無法比對。</p>}
           {comparison === "match" && <p className="notice success">✓ 紙本與系統成績一致。</p>}
           {comparison === "mismatch" && <div className="notice danger">

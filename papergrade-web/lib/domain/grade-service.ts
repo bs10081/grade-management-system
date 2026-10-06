@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Repository } from "@/lib/repository/repository";
-import type { Grade, GradeChangeRequest, User } from "./types";
+import type { Assessment, Grade, GradeChangeRequest, User } from "./types";
 import { authorizePaperWrite } from "@/lib/auth";
 import { assertValidToken } from "./token";
 import { errors } from "./errors";
+import { paperScoreRange, scoreScale } from "./scale";
 
 export interface GradeCommand {
   token: string;
@@ -45,9 +46,13 @@ export function recordGrade(repo: Repository, actor: User, command: GradeCommand
 
   const assessment = repo.findAssessment(paper.assessmentId);
   if (!assessment) throw errors.notFound("評量");
-  if (!Number.isFinite(command.score) || command.score < 0 || command.score > assessment.maxScore) {
-    throw errors.validation(`成績必須介於 0 與 ${assessment.maxScore} 之間。`);
+  // 助教掃的是紙上的分數（學習單印 10 分），入帳要落到成績簿尺度（100 分制）。
+  const scale = scoreScale(assessment);
+  const range = paperScoreRange(assessment);
+  if (!Number.isFinite(command.score) || command.score < 0 || command.score > range.max) {
+    throw errors.validation(range.message);
   }
+  const systemScore = scale.toSystem(command.score);
 
   const current = repo.findGrade(paper.studentUserId, paper.assessmentId);
   const currentVersion = current?.version ?? 0;
@@ -77,18 +82,18 @@ export function recordGrade(repo: Repository, actor: User, command: GradeCommand
   if (current?.locked) {
     if (actor.role === "assistant") {
       return createPendingRequest(
-        repo, actor, paper.courseId, current, command.score, reason,
-        "locked_grade_edit", scope, command.idempotencyKey, requestFingerprint, assessment.maxScore,
+        repo, actor, paper.courseId, current, systemScore, reason,
+        "locked_grade_edit", scope, command.idempotencyKey, requestFingerprint, assessment,
       );
     }
     throw errors.gradeLocked({ grade_id: current.id, current_version: current.version });
   }
 
   const threshold = course.gradeChangeApprovalThreshold;
-  if (current && actor.role === "assistant" && threshold != null && Math.abs(command.score - (current.score ?? 0)) > threshold) {
+  if (current && actor.role === "assistant" && threshold != null && Math.abs(systemScore - (current.score ?? 0)) > threshold) {
     return createPendingRequest(
-      repo, actor, paper.courseId, current, command.score, reason,
-      "threshold_exceeded", scope, command.idempotencyKey, requestFingerprint, assessment.maxScore,
+      repo, actor, paper.courseId, current, systemScore, reason,
+      "threshold_exceeded", scope, command.idempotencyKey, requestFingerprint, assessment,
     );
   }
 
@@ -97,7 +102,7 @@ export function recordGrade(repo: Repository, actor: User, command: GradeCommand
     id: current?.id ?? randomUUID(),
     studentUserId: paper.studentUserId,
     assessmentId: paper.assessmentId,
-    score: command.score,
+    score: systemScore,
     status: "normal",
     version: currentVersion + 1,
     updatedAt: now,
@@ -115,12 +120,12 @@ export function recordGrade(repo: Repository, actor: User, command: GradeCommand
     targetType: "grade",
     targetId: nextGrade.id,
     oldValue: current ? { score: current.score, status: current.status, version: current.version } : null,
-    newValue: { score: nextGrade.score, status: nextGrade.status, version: nextGrade.version },
+    newValue: { score: systemScore, status: "normal", version: currentVersion + 1, paperScore: command.score, paperMaxScore: scale.paperMaxScore },
     note: command.note ?? (current ? "兩階段掃描覆寫" : "兩階段掃描登分"),
     createdAt: now,
   });
 
-  const response = buildResult(nextGrade, assessment.maxScore);
+  const response = buildResult(nextGrade, assessment);
   repo.saveIdempotency({ scope, key: command.idempotencyKey, fingerprint: requestFingerprint, response });
   return { ...response, idempotentReplay: false };
 }
@@ -136,7 +141,7 @@ function createPendingRequest(
   scope: string,
   idempotencyKey: string,
   requestFingerprint: string,
-  maxScore: number,
+  assessment: Assessment,
 ) {
   const pending = repo.state().gradeChangeRequests.find((item) => item.gradeId === current.id && item.status === "pending");
   if (pending) throw errors.pendingRequestExists({ request_id: pending.id, grade_id: current.id });
@@ -154,18 +159,20 @@ function createPendingRequest(
     newValue: { requestedScore: newScore, requestType, requestId: request.id },
     note: reason, createdAt: now,
   });
-  const response = buildResult(current, maxScore, request);
+  const response = buildResult(current, assessment, request);
   repo.saveIdempotency({ scope, key: idempotencyKey, fingerprint: requestFingerprint, response });
   return { ...response, idempotentReplay: false };
 }
 
-function buildResult(grade: Grade, maxScore: number, request?: GradeChangeRequest) {
+function buildResult(grade: Grade, assessment: Assessment, request?: GradeChangeRequest) {
   return {
     outcome: request ? "pending_approval" as const : "written" as const,
     grade: {
       id: grade.id,
       score: grade.score,
-      maxScore,
+      maxScore: assessment.maxScore,
+      paperMaxScore: scoreScale(assessment).paperMaxScore,
+      scoreScaleMapped: scoreScale(assessment).mapped,
       status: grade.status,
       version: grade.version,
       updatedAt: grade.updatedAt,

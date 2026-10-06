@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as oidc from "openid-client";
 import { apiError } from "@/lib/http";
-import { applicationBaseUrl, configuredAuthenticationMode, oidcConfiguration } from "@/lib/auth/config";
+import { applicationBaseUrl, configuredAuthenticationMode, cookieSecure, oidcConfiguration, requestOrigin } from "@/lib/auth/config";
 import { openOidcFlow } from "@/lib/auth/flow-cookie";
 import { createApplicationSession, resolveExternalIdentity } from "@/lib/auth/session-store";
 import { APPLICATION_SESSION_COOKIE, OIDC_FLOW_COOKIE } from "@/lib/session";
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
     if (!claims?.sub || !claims.iss) throw errors.unauthenticated();
     const userId = await resolveExternalIdentity(String(claims.iss), String(claims.sub));
     if (!userId) {
-      const denied = NextResponse.redirect(new URL("/auth/error?code=IDENTITY_NOT_LINKED", applicationBaseUrl()));
+      const denied = NextResponse.redirect(new URL("/auth/error?code=IDENTITY_NOT_LINKED", requestOrigin(request)));
       denied.cookies.delete(OIDC_FLOW_COOKIE);
       return denied;
     }
@@ -36,10 +36,10 @@ export async function GET(request: NextRequest) {
       userAgent: request.headers.get("user-agent"),
       ipPrefix: clientIpPrefix(request),
     });
-    const response = NextResponse.redirect(new URL(flow.returnTo, applicationBaseUrl()));
+    const response = NextResponse.redirect(new URL(flow.returnTo, requestOrigin(request)));
     response.cookies.set(APPLICATION_SESSION_COOKIE, session.token, {
       httpOnly: true,
-      secure: applicationBaseUrl().protocol === "https:",
+      secure: cookieSecure(requestOrigin(request)),
       sameSite: "lax",
       path: "/",
       expires: session.expiresAt,

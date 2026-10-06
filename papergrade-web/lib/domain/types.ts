@@ -35,6 +35,8 @@ export interface Assessment {
   title: string;
   category: string;
   maxScore: number;
+  /** 紙本滿分；缺省＝紙本尺度等於 `maxScore`。登分輸入以紙本尺度驗證後換算入帳。 */
+  paperMaxScore?: number;
   weight: number;
   riskThreshold: number;
   createdFromTemplateId?: string;
@@ -161,8 +163,12 @@ export interface CourseTemplate {
   assessmentTitle: string;
   category: string;
   maxScore: number;
+  /** 紙本滿分；套用範本時帶入評量，讓印出的紙和成績簿尺度對齊。 */
+  paperMaxScore?: number;
   weight: number;
   riskThreshold: number;
+  /** 上課日期（YYYY-MM-DD）；套用範本時帶入評量的 lessonDate。 */
+  lessonDate?: string;
   version: number;
   createdBy: string;
 }

@@ -24,6 +24,23 @@ describe("course templates", () => {
     expect(repo.state().papers).toHaveLength(beforePapers + 4);
   });
 
+  it("carries the template lesson date onto the generated assessment", () => {
+    const repo = createMemoryRepository(makeSeedState());
+    const teacher = repo.findUser("user-teacher")!;
+    const dated = createTemplate(repo, teacher, DEMO_COURSE_ID, {
+      name: "第五週學習單", description: "課後掃碼登分", assessmentTitle: "第 5 週作業（10/5）",
+      category: "worksheet", maxScore: 100, weight: 1, riskThreshold: 60, lessonDate: "2026-10-05",
+    });
+    const undated = createTemplate(repo, teacher, DEMO_COURSE_ID, {
+      name: "無日期範本", description: "", assessmentTitle: "臨時評量",
+      category: "quiz", maxScore: 10, weight: 5, riskThreshold: 6,
+    });
+
+    const applied = applyTemplate(repo, teacher, dated.id, 1, "apply-dated", "第 5 週作業（10/5）");
+    expect(applied.assessment.lessonDate).toBe("2026-10-05");
+    expect(applyTemplate(repo, teacher, undated.id, 1, "apply-undated").assessment.lessonDate).toBeUndefined();
+  });
+
   it("rejects stale template versions and non-teacher creation", () => {
     const repo = createMemoryRepository(makeSeedState());
     const teacher = repo.findUser("user-teacher")!;

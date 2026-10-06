@@ -4,6 +4,7 @@ import type { User } from "./types";
 import { assertValidToken } from "./token";
 import { authorizePaperRead } from "@/lib/auth";
 import { DomainError, errors } from "./errors";
+import { scoreScale } from "./scale";
 
 export function resolvePaper(repo: Repository, actor: User, rawToken: string) {
   const token = assertValidToken(rawToken);
@@ -46,6 +47,7 @@ function paperView(repo: Repository, actor: User, paper: ReturnType<Repository["
       title: assessment.title,
       category: assessment.category,
       maxScore: assessment.maxScore,
+      paperMaxScore: scoreScale(assessment).paperMaxScore,
     },
     student: { id: student.id, displayName: student.displayName, studentId: student.studentId },
     grade: unpublishedForStudent

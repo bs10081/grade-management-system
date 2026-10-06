@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PGlite, type Transaction } from "@electric-sql/pglite";
@@ -49,13 +49,11 @@ describe("legacy SQLite migration", () => {
     });
 
     const database = new PGlite();
-    for (const file of [
-      "0001_papergrade_core.sql", "0002_oidc_sessions.sql", "0003_rate_limits.sql",
-      "0004_paper_token_lifecycle.sql", "0005_discrepancy_reports.sql",
-      "0006_grade_governance.sql", "0007_academic_policies.sql",
-      "0008_category_weights_and_exports.sql", "0009_legacy_imports.sql",
-      "0010_course_timezone.sql", "0011_assessment_code.sql",
-    ]) {
+    // 與 scripts/migrate.ts 相同：直接讀目錄，新增 migration 不會讓測試清單過時。
+    const migrationFiles = (await readdir(path.resolve(process.cwd(), "db/migrations")))
+      .filter((file) => file.endsWith(".sql"))
+      .sort();
+    for (const file of migrationFiles) {
       await database.exec(await readFile(path.resolve(process.cwd(), "db/migrations", file), "utf8"));
     }
     await database.transaction(async (transaction) => {

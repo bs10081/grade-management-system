@@ -21,6 +21,7 @@ export type GradingAssessment = {
   title: string;
   category: string;
   maxScore: number;
+  paperMaxScore: number;
   assessmentDate: string | null;
   resultsState: string;
   paperCount: number;
@@ -51,13 +52,21 @@ export async function loadGradingList(courseId: string, assessmentId?: string | 
   return apiFetch<GradingList>(`/api/staff/grading-list?${query.toString()}`);
 }
 
-/** 匯出欄位對齊 `scripts/import_la_grades.py` 讀取的 CSV 形態。 */
+/**
+ * 匯出欄位對齊 `scripts/import_la_grades.py` 讀取的 CSV 形態。
+ *
+ * 分數用**紙本尺度**：`import_la_grades.py` 的滿分來自 `papergrade-session_*.json`
+ * （印在紙上的 10 分），它會以 `0–maxScore` 驗證 CSV 的 `score`。系統成績是 100 分制，
+ * 直接匯出會被擋（80 > 10），所以這裡先換算回紙本尺度，讓 CSV 和紙、和 session 一致。
+ */
 export function gradesCsv(rows: GradingRow[], assessment: GradingAssessment): string {
   const header = ["student_no", "student_name", "assessment_code", "token", "score", "max_score", "status", "version", "row_status"];
   const escape = (value: string | number | null) => {
     const text = value === null || value === undefined ? "" : String(value);
     return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
+  const paperMax = assessment.paperMaxScore ?? assessment.maxScore;
+  const toPaper = (systemScore: number) => systemScore * (paperMax / assessment.maxScore);
   const lines = [header.join(",")];
   for (const row of rows) {
     lines.push([
@@ -67,8 +76,8 @@ export function gradesCsv(rows: GradingRow[], assessment: GradingAssessment): st
       // 所以這裡必須是人類可讀代碼（LA-W05），不是 UUID。
       assessment.code ?? assessment.id,
       row.token,
-      row.grade?.score ?? "",
-      assessment.maxScore,
+      row.grade?.score == null ? "" : toPaper(row.grade.score),
+      paperMax,
       row.grade?.status ?? "",
       row.grade?.version ?? "",
       row.rowStatus,

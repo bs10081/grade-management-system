@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import * as oidc from "openid-client";
 import { apiError } from "@/lib/http";
 import {
-  applicationBaseUrl,
   configuredAuthenticationMode,
+  cookieSecure,
   oidcConfiguration,
   oidcRedirectUri,
+  requestOrigin,
   safeReturnPath,
 } from "@/lib/auth/config";
 import { sealOidcFlow } from "@/lib/auth/flow-cookie";
@@ -15,7 +16,15 @@ import { enforceRateLimit, requestNetworkIdentity } from "@/lib/auth/rate-limit"
 
 export async function GET(request: NextRequest) {
   try {
-    if (configuredAuthenticationMode() !== "oidc") throw errors.notFound("端點");
+    const mode = configuredAuthenticationMode();
+    if (mode === "local") {
+      // 導向跟著這次請求的 host 走：Tailscale IP、MagicDNS、domain 都不會被打回 127.0.0.1。
+      const target = new URL("/login", requestOrigin(request));
+      const returnTo = safeReturnPath(request.nextUrl.searchParams.get("returnTo"));
+      if (returnTo !== "/") target.searchParams.set("returnTo", returnTo);
+      return NextResponse.redirect(target);
+    }
+    if (mode !== "oidc") throw errors.notFound("端點");
     await enforceRateLimit({
       scope: "oidc-login", identity: requestNetworkIdentity(request), limit: 10, windowSeconds: 60,
     });
@@ -39,7 +48,7 @@ export async function GET(request: NextRequest) {
       state, nonce, codeVerifier, returnTo, createdAt: Date.now(),
     }), {
       httpOnly: true,
-      secure: applicationBaseUrl().protocol === "https:",
+      secure: cookieSecure(requestOrigin(request)),
       sameSite: "lax",
       path: "/api/auth/callback",
       maxAge: 5 * 60,

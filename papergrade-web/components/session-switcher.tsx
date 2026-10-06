@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { apiFetch } from "@/lib/client-api";
 
 type SessionData = {
-  mode: "demo" | "oidc";
+  mode: "demo" | "oidc" | "local";
   current: { id: string; displayName: string; role: string } | null;
   options: { sessionId: string; displayName: string; role: string }[];
   loginUrl: string;
@@ -17,7 +18,15 @@ const roleNames: Record<string, string> = {
   teacher: "老師",
 };
 
+/**
+ * 右上角身分列。
+ *
+ * - demo：保留「選擇 Demo 身分」下拉（只在隔離展示站開放）。
+ * - oidc / local：只有「登入」與「登出」；登出是 POST form，瀏覽器會帶
+ *   `Origin`，由 `/api/auth/logout` 做 CSRF 檢查並撤銷伺服器端 session。
+ */
 export function SessionSwitcher() {
+  const pathname = usePathname();
   const [data, setData] = useState<SessionData | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -38,16 +47,21 @@ export function SessionSwitcher() {
     setBusy(true);
     try {
       await apiFetch("/api/demo/session", { method: "POST", body: JSON.stringify({ sessionId }) });
-      window.location.href = sessionId ? "/" : "/";
+      window.location.href = "/";
     } finally {
       setBusy(false);
     }
   }
 
+  const signedIn = Boolean(data?.current);
+  const mode = data?.mode;
+  const loginUrl = data?.loginUrl;
+  const logoutUrl = data?.logoutUrl;
+
   return (
     <div className="session-switcher">
       <span className="session-label">
-        <span className={`status-dot ${data?.current ? "online" : ""}`} />
+        <span className={`status-dot ${signedIn ? "online" : ""}`} />
         {data?.current ? `${data.current.displayName} · ${roleNames[data.current.role]}` : "尚未登入"}
       </span>
       {data?.mode === "demo" && (
@@ -68,9 +82,15 @@ export function SessionSwitcher() {
           </select>
         </label>
       )}
-      {data?.mode === "oidc" && !data.current && <a className="button secondary" href={`${data.loginUrl}?returnTo=/`}>學校帳號登入</a>}
-      {data?.mode === "oidc" && data.current && (
-        <form action={data.logoutUrl} method="post"><button className="button ghost" type="submit">登出</button></form>
+      {mode && mode !== "demo" && !signedIn && loginUrl && (
+        <a className="button secondary" href={`${loginUrl}?returnTo=${encodeURIComponent(pathname)}`}>
+          {mode === "oidc" ? "學校帳號登入" : "登入"}
+        </a>
+      )}
+      {mode && mode !== "demo" && signedIn && logoutUrl && (
+        <form action={logoutUrl} method="post">
+          <button className="button ghost" type="submit">登出</button>
+        </form>
       )}
     </div>
   );

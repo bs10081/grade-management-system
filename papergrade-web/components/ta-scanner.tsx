@@ -19,7 +19,7 @@ type GradeWriteResponse = {
   idempotentReplay: boolean;
 };
 
-export function TaScanner({ demoToken }: { demoToken: string }) {
+export function TaScanner() {
   const [stage, setStage] = useState<Stage>("paper");
   const [paper, setPaper] = useState<PaperView | null>(null);
   const [input, setInput] = useState("");
@@ -59,8 +59,8 @@ export function TaScanner({ demoToken }: { demoToken: string }) {
     const match = scanned.toUpperCase().match(/^PGSCORE:(\d{1,3})$/);
     if (!match) { setMessage("這不是成績 Code128，格式應為 PGSCORE:分數。"); return; }
     const score = Number(match[1]);
-    if (!paper || score > paper.assessment.maxScore) {
-      setMessage(`分數必須介於 0 與 ${paper?.assessment.maxScore ?? 0} 之間。`); return;
+    if (!paper || score > paper.assessment.paperMaxScore) {
+      setMessage(`分數必須介於 0 與 ${paper?.assessment.paperMaxScore ?? 0} 之間（紙本尺度）。`); return;
     }
     if (paper.grade.score != null) { setPendingScore(score); return; }
     await saveScore(score, false);
@@ -130,18 +130,18 @@ export function TaScanner({ demoToken }: { demoToken: string }) {
         {stage === "score" && paper && (
           <div className="scan-context sensitive">
             <div><span>學生</span><strong>{paper.student.displayName}</strong><small>{paper.student.studentId}</small></div>
-            <div><span>評量</span><strong>{paper.assessment.title}</strong><small>滿分 {paper.assessment.maxScore}</small></div>
+            <div><span>評量</span><strong>{paper.assessment.title}</strong><small>{paper.assessment.paperMaxScore === paper.assessment.maxScore ? `滿分 ${paper.assessment.maxScore}` : `紙本 ${paper.assessment.paperMaxScore} 分 → 系統 ${paper.assessment.maxScore} 分制`}</small></div>
             <div><span>目前成績</span><strong>{paper.grade.score ?? "未登分"}</strong><small>版本 v{paper.grade.version}{paper.grade.locked ? " · 已鎖定" : ""}</small></div>
           </div>
         )}
         {stage === "score" && <><p className="eyebrow">PAPER LOCKED</p><h2>接著掃描 A4 成績條碼</h2></>}
-        {stage === "success" && paper && <div className="success-state"><span>✓</span><p>成績已安全寫入</p><strong className="sensitive">{paper.grade.score} / {paper.assessment.maxScore}</strong><small>已建立 audit event · 版本 v{paper.grade.version}{paper.grade.locked ? " · 已鎖定" : ""}</small></div>}
+        {stage === "success" && paper && <div className="success-state"><span>✓</span><p>成績已安全寫入</p><strong className="sensitive">{paper.grade.score} / {paper.assessment.maxScore}</strong><small>{paper.assessment.paperMaxScore === paper.assessment.maxScore ? "" : `紙本分數已按 ${paper.assessment.maxScore / paper.assessment.paperMaxScore} 倍換算 · `}已建立 audit event · 版本 v{paper.grade.version}{paper.grade.locked ? " · 已鎖定" : ""}</small></div>}
         {stage === "pending" && paper && <div className="success-state pending-state"><span>⌛</span><p>改分已送交老師審核</p><strong className="sensitive">{approvalRequest?.requestedScore} / {paper.assessment.maxScore}</strong><small>原成績仍為 {paper.grade.score} 分 · grade v{paper.grade.version} 未變更</small></div>}
 
         {stage !== "success" && stage !== "pending" && (
           <form className="wedge-form" onSubmit={onScan}>
             <label htmlFor="wedge-input">{stage === "paper" ? "紙本 QR 輸入" : "成績 Code128 輸入"}</label>
-            <div><span className="scan-glyph">⌁</span><input ref={inputRef} id="wedge-input" autoComplete="off" value={input} onChange={(event) => setInput(event.target.value)} placeholder={stage === "paper" ? demoToken : "PGSCORE:8"} disabled={busy || pendingScore !== null} /><button className="button primary" disabled={busy || pendingScore !== null}>{busy ? "處理中" : "送出"}</button></div>
+            <div><span className="scan-glyph">⌁</span><input ref={inputRef} id="wedge-input" autoComplete="off" value={input} onChange={(event) => setInput(event.target.value)} placeholder={stage === "paper" ? "紙本短碼或完整網址" : `PGSCORE:8（0–${paper?.assessment.paperMaxScore ?? 10}）`} disabled={busy || pendingScore !== null} /><button className="button primary" disabled={busy || pendingScore !== null}>{busy ? "處理中" : "送出"}</button></div>
           </form>
         )}
 
@@ -159,7 +159,7 @@ export function TaScanner({ demoToken }: { demoToken: string }) {
 
       <aside className="scanner-help">
         {(stage === "paper" || stage === "score") && <CameraScanner mode={stage} disabled={busy || pendingScore !== null} onScan={processScan} />}
-        <span>Demo 未登分紙本</span><code>{demoToken}</code>
+        <span>紙本短碼在學生紙本右上角</span><code>PGD:…</code>
         <span>成績條碼測試</span><code>PGSCORE:8</code>
         <Link href="/ta/score-sheet">開啟 1–10 分 A4 Code128 表 →</Link>
       </aside>
