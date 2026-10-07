@@ -115,11 +115,15 @@ describe("category-weight governance", () => {
     }).idempotentReplay).toBe(true);
   });
 
-  it("rejects stale versions, assistants, and changes after course lock", () => {
+  it("lets assistants read weights, keeps weight writes teacher-only, and blocks changes after course lock", () => {
     const repo = createMemoryRepository(makeSeedState());
     const teacher = repo.findUser("user-teacher")!;
-    expect(() => getCourseGradeConfiguration(repo, repo.findUser("user-ta")!, DEMO_COURSE_ID))
-      .toThrowError(expect.objectContaining({ code: "FORBIDDEN" }));
+    const ta = repo.findUser("user-ta")!;
+    expect(getCourseGradeConfiguration(repo, ta, DEMO_COURSE_ID).configuredWeightTotal).toBeGreaterThan(0);
+    expect(() => updateCourseCategoryWeights(repo, ta, DEMO_COURSE_ID, {
+      weights: [{ category: "assignment", weight: 50, expectedVersion: 1 }],
+      reason: "助教嘗試改權重", idempotencyKey: "weights-ta",
+    })).toThrowError(expect.objectContaining({ code: "FORBIDDEN", status: 403 }));
     expect(() => updateCourseCategoryWeights(repo, teacher, DEMO_COURSE_ID, {
       weights: [{ category: "assignment", weight: 50, expectedVersion: 0 }],
       reason: "版本測試", idempotencyKey: "weights-stale",

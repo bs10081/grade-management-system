@@ -3,7 +3,7 @@ import Link from "next/link";
 import { GradeGovernanceManager } from "@/components/grade-governance-manager";
 import { ConsoleShell } from "@/components/console-shell";
 
-export const metadata: Metadata = { title: "成績治理與改分審核" };
+export const metadata: Metadata = { title: "成績治理與改分審核（老師）" };
 
 export default function GradeGovernancePage() {
   return (

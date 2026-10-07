@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
-import { requireRoles } from "@/lib/auth/page-guard";
+import { requireRoles, STAFF_ROLES } from "@/lib/auth/page-guard";
 
-/** 老師端儀表板、治理、稽核全部 teacher-only（與 API 的 requireTeacher 一致）。 */
+/** 成績管理區段助教與老師同權；政策動作由服務端 requireTeacher 把關。 */
 export default async function TeacherLayout({ children }: Readonly<{ children: ReactNode }>) {
-  await requireRoles(["teacher"], "/teacher");
+  await requireRoles(STAFF_ROLES, "/teacher");
   return children;
 }
 

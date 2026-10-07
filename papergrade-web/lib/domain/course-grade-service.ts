@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { requireTeacher } from "@/lib/auth";
+import { requireStaff, requireTeacher } from "@/lib/auth";
 import type { Repository } from "@/lib/repository/repository";
 import { isLeaveBypassed, resolveEffectiveGrade } from "./academic-policy-service";
 import { errors } from "./errors";
@@ -160,6 +160,13 @@ export function calculateStudentCourseGrade(
   };
 }
 
+function courseForMember(repo: Repository, actor: User, courseId: string) {
+  requireStaff(actor);
+  const course = repo.findCourse(courseId);
+  if (!course || !course.memberIds.includes(actor.id)) throw errors.notFound("課程");
+  return course;
+}
+
 function teacherCourse(repo: Repository, actor: User, courseId: string) {
   requireTeacher(actor);
   const course = repo.findCourse(courseId);
@@ -167,8 +174,9 @@ function teacherCourse(repo: Repository, actor: User, courseId: string) {
   return course;
 }
 
+
 export function getCourseGradeConfiguration(repo: Repository, actor: User, courseId: string) {
-  const course = teacherCourse(repo, actor, courseId);
+  const course = courseForMember(repo, actor, courseId);
   const configured = new Map(repo.state().categoryWeights
     .filter((item) => item.courseId === course.id).map((item) => [item.category, item] as const));
   const weights = GRADE_CATEGORIES.map((category) => {

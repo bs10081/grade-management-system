@@ -1,12 +1,12 @@
 import type { Repository } from "@/lib/repository/repository";
 import type { User } from "./types";
-import { requireTeacher } from "@/lib/auth";
+import { requireStaff } from "@/lib/auth";
 import { errors } from "./errors";
 import { resolveEffectiveGrade } from "./academic-policy-service";
 import { calculateStudentCourseGrade } from "./course-grade-service";
 
 export function getTeacherDashboard(repo: Repository, actor: User, courseId: string) {
-  requireTeacher(actor);
+  requireStaff(actor);
   const course = repo.findCourse(courseId);
   if (!course || !course.memberIds.includes(actor.id)) throw errors.notFound("課程");
   const assessments = repo.state().assessments.filter((item) => item.courseId === courseId && !item.makeupForAssessmentId);

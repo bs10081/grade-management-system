@@ -2,13 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DiscrepancyManager } from "@/components/discrepancy-manager";
 import { ConsoleShell } from "@/components/console-shell";
+import { currentRole } from "@/lib/auth/page-guard";
 
 export const metadata: Metadata = { title: "成績差異回報" };
 
-export default function DiscrepanciesPage() {
+export default async function DiscrepanciesPage() {
+  const role = await currentRole();
   return (
     <ConsoleShell
-      role="teacher"
+      role={role}
       eyebrow="GRADE RECONCILIATION"
       title="成績差異回報"
       description="學生回報只建立資料品質事件，不直接修改成績；正式更正仍走版本鎖、覆寫確認與 audit。"

@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { apiFetch, type ApiFailure } from "@/lib/client-api";
 import { EmptyState } from "./empty-state";
+import { useCurrentRole } from "@/lib/client-session";
 
 type Course = { id: string; name: string; term: string };
 type Weight = {
@@ -31,6 +32,8 @@ export function GradebookManager() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [lastExport, setLastExport] = useState<{ id: string; checksum: string } | null>(null);
+  const role = useCurrentRole();
+  const isTeacher = role === "teacher";
 
   useEffect(() => {
     void apiFetch<Course[]>("/api/courses").then((items) => {
@@ -125,13 +128,16 @@ export function GradebookManager() {
 
   return <div className="gradebook-layout">
     <section className="panel gradebook-weights">
-      <div className="panel-heading"><div><p className="eyebrow">CATEGORY FORMULA</p><h2>分類權重</h2></div><span className={`risk-pill ${configuration.course.isLocked ? "critical" : "on_track"}`}>{configuration.course.isLocked ? "課程已鎖定" : "可變更"}</span></div>
+      <div className="panel-heading"><div><p className="eyebrow">CATEGORY FORMULA</p><h2>分類權重</h2></div><span className={`risk-pill ${configuration.course.isLocked ? "critical" : "on_track"}`}>{configuration.course.isLocked ? "課程已鎖定" : isTeacher ? "可變更" : "僅供檢視"}</span></div>
       <label className="course-select">課程<select value={courseId} onChange={(event) => setCourseId(event.target.value)} disabled={busy}>{courses.map((course) => <option key={course.id} value={course.id}>{course.name} · {course.term}</option>)}</select></label>
       <form onSubmit={save}>
-        <div className="weight-grid">{configuration.weights.map((item) => <label key={item.category}><span>{item.label}<small>v{item.version}</small></span><input type="number" min="0" max="100" step="0.1" value={draft[item.category] ?? "0"} onChange={(event) => setDraft({ ...draft, [item.category]: event.target.value })} disabled={busy || configuration.course.isLocked} /></label>)}</div>
+        <div className="weight-grid">{configuration.weights.map((item) => <label key={item.category}><span>{item.label}<small>v{item.version}</small></span><input type="number" min="0" max="100" step="0.1" value={draft[item.category] ?? "0"} onChange={(event) => setDraft({ ...draft, [item.category]: event.target.value })} disabled={busy || configuration.course.isLocked || !isTeacher} /></label>)}</div>
         <div className="weight-total"><span>設定權重合計</span><strong>{configuration.configuredWeightTotal}</strong><small>{configuration.normalizationRule}</small></div>
-        <label>變更原因<textarea value={reason} onChange={(event) => setReason(event.target.value)} minLength={3} maxLength={240} required placeholder="例如：依本學期課程大綱調整分類占比" disabled={busy || configuration.course.isLocked} /></label>
-        <button className="button primary" disabled={busy || configuration.course.isLocked}>{busy ? "處理中" : "儲存全部權重"}</button>
+        {isTeacher && <>
+          <label>變更原因<textarea value={reason} onChange={(event) => setReason(event.target.value)} minLength={3} maxLength={240} required placeholder="例如：依本學期課程大綱調整分類占比" disabled={busy || configuration.course.isLocked} /></label>
+          <button className="button primary" disabled={busy || configuration.course.isLocked}>{busy ? "處理中" : "儲存全部權重"}</button>
+        </>}
+        {!isTeacher && <p className="notice neutral">分類權重由老師設定；助教可檢視並使用同一套公式匯出。</p>}
       </form>
     </section>
 

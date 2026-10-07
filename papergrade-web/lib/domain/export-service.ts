@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { requireTeacher } from "@/lib/auth";
+import { requireStaff } from "@/lib/auth";
 import type { Repository } from "@/lib/repository/repository";
 import { calculateStudentCourseGrade } from "./course-grade-service";
 import { errors } from "./errors";
@@ -25,8 +25,8 @@ function csvRow(values: unknown[]): string {
   return values.map(csvCell).join(",");
 }
 
-function teacherCourse(repo: Repository, actor: User, courseId: string) {
-  requireTeacher(actor);
+function staffCourse(repo: Repository, actor: User, courseId: string) {
+  requireStaff(actor);
   const course = repo.findCourse(courseId);
   if (!course || !course.memberIds.includes(actor.id)) throw errors.notFound("課程");
   return course;
@@ -38,7 +38,7 @@ export function createCourseGradeExport(
   courseId: string,
   now = new Date(),
 ) {
-  const course = teacherCourse(repo, actor, courseId);
+  const course = staffCourse(repo, actor, courseId);
   const students = course.memberIds.map((id) => repo.findUser(id))
     .filter((user): user is User => user?.role === "student")
     .slice().sort((a, b) => (a.studentId ?? "").localeCompare(b.studentId ?? "") || a.id.localeCompare(b.id));

@@ -41,14 +41,19 @@ describe("course templates", () => {
     expect(applyTemplate(repo, teacher, undated.id, 1, "apply-undated").assessment.lessonDate).toBeUndefined();
   });
 
-  it("rejects stale template versions and non-teacher creation", () => {
+  it("rejects stale template versions and lets assistants create templates", () => {
     const repo = createMemoryRepository(makeSeedState());
     const teacher = repo.findUser("user-teacher")!;
     const ta = repo.findUser("user-ta")!;
     const template = repo.state().templates[0];
     expect(() => applyTemplate(repo, teacher, template.id, 0, "stale-template"))
       .toThrowError(expect.objectContaining({ code: "VERSION_CONFLICT", status: 409 }));
-    expect(() => createTemplate(repo, ta, DEMO_COURSE_ID, {
+    const created = createTemplate(repo, ta, DEMO_COURSE_ID, {
+      name: "助教建立", description: "週次學習單", assessmentTitle: "第 6 週學習單", category: "worksheet",
+      maxScore: 100, weight: 1, riskThreshold: 60,
+    });
+    expect(created.createdBy).toBe(ta.id);
+    expect(() => createTemplate(repo, repo.findUser("user-amy")!, DEMO_COURSE_ID, {
       name: "不允許", description: "", assessmentTitle: "不允許", category: "quiz",
       maxScore: 10, weight: 10, riskThreshold: 6,
     })).toThrowError(expect.objectContaining({ code: "FORBIDDEN", status: 403 }));
@@ -66,9 +71,13 @@ describe("teacher risk dashboard", () => {
       .toContain("尚缺 2 筆成績");
   });
 
-  it("is unavailable to assistants", () => {
+  it("is available to assistants with the same rows as the teacher", () => {
     const repo = createMemoryRepository(makeSeedState());
-    expect(() => getTeacherDashboard(repo, repo.findUser("user-ta")!, DEMO_COURSE_ID))
+    const teacher = repo.findUser("user-teacher")!;
+    const ta = repo.findUser("user-ta")!;
+    expect(getTeacherDashboard(repo, ta, DEMO_COURSE_ID).summary)
+      .toEqual(getTeacherDashboard(repo, teacher, DEMO_COURSE_ID).summary);
+    expect(() => getTeacherDashboard(repo, repo.findUser("user-amy")!, DEMO_COURSE_ID))
       .toThrowError(expect.objectContaining({ code: "FORBIDDEN", status: 403 }));
   });
 });

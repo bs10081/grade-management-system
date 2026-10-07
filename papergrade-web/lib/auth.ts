@@ -7,10 +7,12 @@ export function requireUser(user: User | undefined): User {
   return user;
 }
 
+/** 政策權限：課程鎖定、門檻、權重、改分審核、成績發布、補考。 */
 export function requireTeacher(user: User): void {
   if (user.role !== "teacher") throw errors.forbidden();
 }
 
+/** 成績管理權限：助教與老師同權，可看/登/管理所有人的成績。 */
 export function requireStaff(user: User): void {
   if (user.role !== "assistant" && user.role !== "teacher") throw errors.forbidden();
 }

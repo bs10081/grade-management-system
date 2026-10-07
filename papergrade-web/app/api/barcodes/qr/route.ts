@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import bwipjs from "bwip-js";
-import { requireTeacher, requireUser } from "@/lib/auth";
+import { requireStaff, requireUser } from "@/lib/auth";
 import { enforceUserAndNetworkRateLimit } from "@/lib/auth/rate-limit";
 import { applicationBaseUrl, configuredAuthenticationMode } from "@/lib/auth/config";
 import { errors } from "@/lib/domain/errors";
@@ -12,7 +12,7 @@ import { getCurrentUser } from "@/lib/session";
 export async function GET(request: NextRequest) {
   try {
     const actor = requireUser(await getCurrentUser());
-    requireTeacher(actor);
+    requireStaff(actor);
     await enforceUserAndNetworkRateLimit(request, actor.id, "paper-qr-render", 60, 120);
     const token = assertValidToken(request.nextUrl.searchParams.get("token") ?? "");
     await withRepository("read", (repo) => {

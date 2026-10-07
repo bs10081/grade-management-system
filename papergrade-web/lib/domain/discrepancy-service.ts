@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { authorizePaperRead, requireTeacher } from "@/lib/auth";
+import { authorizePaperRead, requireStaff } from "@/lib/auth";
 import type { Repository } from "@/lib/repository/repository";
 import type { DiscrepancyReport, User } from "./types";
 import { errors } from "./errors";
@@ -67,7 +67,7 @@ export function createDiscrepancyReport(
 }
 
 export function listDiscrepancyReports(repo: Repository, actor: User, courseId: string) {
-  requireTeacher(actor);
+  requireStaff(actor);
   const course = repo.findCourse(courseId);
   if (!course || !course.memberIds.includes(actor.id)) throw errors.notFound("課程");
   return repo.state().discrepancyReports
@@ -83,7 +83,7 @@ export function resolveDiscrepancyReport(
   resolution: "resolved" | "rejected",
   resolutionNote: string,
 ) {
-  requireTeacher(actor);
+  requireStaff(actor);
   const report = repo.state().discrepancyReports.find((item) => item.id === reportId);
   if (!report) throw errors.notFound("差異回報");
   const course = repo.findCourse(report.courseId);

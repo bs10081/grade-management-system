@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { requireTeacher } from "@/lib/auth";
+import { requireStaff, requireTeacher } from "@/lib/auth";
 import type { Repository } from "@/lib/repository/repository";
 import type { Assessment, AttendanceRecord, Grade, User } from "./types";
 import { errors } from "./errors";
@@ -7,12 +7,20 @@ import { generateOpaqueToken } from "./token";
 
 const EXAM_CATEGORIES = new Set(["midterm", "final", "workshop"]);
 
+function staffCourse(repo: Repository, actor: User, courseId: string) {
+  requireStaff(actor);
+  const course = repo.findCourse(courseId);
+  if (!course || !course.memberIds.includes(actor.id)) throw errors.notFound("課程");
+  return course;
+}
+
 function teacherCourse(repo: Repository, actor: User, courseId: string) {
   requireTeacher(actor);
   const course = repo.findCourse(courseId);
   if (!course || !course.memberIds.includes(actor.id)) throw errors.notFound("課程");
   return course;
 }
+
 
 export function isLeaveBypassed(
   repo: Repository,
@@ -87,7 +95,7 @@ export function recordAttendance(
     idempotencyKey: string;
   },
 ) {
-  const course = teacherCourse(repo, actor, input.courseId);
+  const course = staffCourse(repo, actor, input.courseId);
   const student = repo.findUser(input.studentUserId);
   if (!student || student.role !== "student" || !course.memberIds.includes(student.id)) throw errors.notFound("學生");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || Number.isNaN(Date.parse(`${input.date}T00:00:00Z`))) {
@@ -177,10 +185,10 @@ function makeupResult(assessment: Assessment, paperCount: number) {
 }
 
 export function publicationPreview(repo: Repository, actor: User, assessmentId: string) {
-  requireTeacher(actor);
+  requireStaff(actor);
   const assessment = repo.findAssessment(assessmentId);
   if (!assessment) throw errors.notFound("評量");
-  teacherCourse(repo, actor, assessment.courseId);
+  staffCourse(repo, actor, assessment.courseId);
   const grades = repo.state().grades.filter((item) => item.assessmentId === assessment.id)
     .slice().sort((a, b) => a.id.localeCompare(b.id));
   const checksum = createHash("sha256").update(JSON.stringify({
@@ -253,7 +261,7 @@ export function setAssessmentPublication(
 }
 
 export function listAcademicOperations(repo: Repository, actor: User, courseId: string) {
-  const course = teacherCourse(repo, actor, courseId);
+  const course = staffCourse(repo, actor, courseId);
   const assessments = repo.state().assessments.filter((item) => item.courseId === course.id)
     .map((item) => ({
       ...assessmentView(repo, item),

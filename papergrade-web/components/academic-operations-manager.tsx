@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/client-api";
 import { EmptyState } from "./empty-state";
+import { useCurrentRole } from "@/lib/client-session";
 
 type Course = { id: string; name: string; term: string };
 type AssessmentOperation = {
@@ -37,6 +38,8 @@ export function AcademicOperationsManager() {
   const [publicationReason, setPublicationReason] = useState("");
   const [attendance, setAttendance] = useState({ studentUserId: "", date: "", recordType: "leave", note: "" });
   const [makeup, setMakeup] = useState({ primaryId: "", title: "", assessmentDate: "", scorePolicy: "replace" });
+  const role = useCurrentRole();
+  const isTeacher = role === "teacher";
 
   useEffect(() => {
     void apiFetch<Course[]>("/api/courses").then((items) => {
@@ -129,7 +132,9 @@ export function AcademicOperationsManager() {
           <td>{assessment.makeupForAssessmentId ? <><span className="category-pill">補考</span><small>{assessment.primaryTitle} · {assessment.scorePolicy}</small></> : assessment.category}</td>
           <td>{assessment.preview.gradeCount} / {assessment.preview.studentCount}<small>preview v{assessment.publicationVersion}</small></td>
           <td><span className={`risk-pill ${assessment.resultsState === "published" ? "on_track" : "watch"}`}>{assessment.resultsState === "published" ? "已公布" : "草稿"}</span>{assessment.resultsPublishedAt && <small>{new Date(assessment.resultsPublishedAt).toLocaleString("zh-TW")}</small>}</td>
-          <td><button className={`button ${assessment.resultsState === "published" ? "secondary" : "primary"}`} onClick={() => { setPublication({ assessment, publish: assessment.resultsState !== "published" }); setPublicationReason(""); }} disabled={busy || data.course.isLocked}>{assessment.resultsState === "published" ? "撤回" : "預覽並公布"}</button></td>
+          <td>{isTeacher
+            ? <button className={`button ${assessment.resultsState === "published" ? "secondary" : "primary"}`} onClick={() => { setPublication({ assessment, publish: assessment.resultsState !== "published" }); setPublicationReason(""); }} disabled={busy || data.course.isLocked}>{assessment.resultsState === "published" ? "撤回" : "預覽並公布"}</button>
+            : <span className="muted">公布由老師執行</span>}</td>
         </tr>)}
       </tbody></table></div>
     </section>
@@ -142,7 +147,7 @@ export function AcademicOperationsManager() {
         <button className="button primary" disabled={busy || data.course.isLocked}>記錄出席</button>
       </form></section>
 
-      <section className="panel ops-form"><p className="eyebrow">MAKEUP ASSESSMENT</p><h2>建立補考／重考</h2>{examPrimaries.length ? <form onSubmit={submitMakeup}>
+      <section className="panel ops-form"><p className="eyebrow">MAKEUP ASSESSMENT</p><h2>建立補考／重考</h2>{!isTeacher ? <p className="notice neutral">補考／重考由老師建立。</p> : examPrimaries.length ? <form onSubmit={submitMakeup}>
         <label>主考<select value={makeup.primaryId} onChange={(event) => setMakeup({ ...makeup, primaryId: event.target.value })}>{examPrimaries.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
         <label>名稱<input value={makeup.title} onChange={(event) => setMakeup({ ...makeup, title: event.target.value })} minLength={2} maxLength={120} required placeholder="例如：期中補考一" /></label>
         <div className="form-grid"><label>日期<input type="date" value={makeup.assessmentDate} onChange={(event) => setMakeup({ ...makeup, assessmentDate: event.target.value })} required /></label><label>採計<select value={makeup.scorePolicy} onChange={(event) => setMakeup({ ...makeup, scorePolicy: event.target.value })}><option value="replace">replace｜完全取代</option><option value="max">max｜取較高</option><option value="latest">latest｜取最新</option></select></label></div>

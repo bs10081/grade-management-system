@@ -13,7 +13,7 @@ export function AuditTrail() {
   const [events, setEvents] = useState<Event[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => { apiFetch<Event[]>("/api/audit").then(setEvents).catch((reason: Error) => setError(reason.message)); }, []);
-  if (error) return <EmptyState title="稽核紀錄僅限老師" message={error} />;
+  if (error) return <EmptyState title="無法載入稽核紀錄" message={error} />;
   if (!events) return <div className="lookup-loading">正在載入 append-only audit trail…</div>;
   if (!events.length) return <EmptyState title="目前沒有操作紀錄" message="請先以助教登分或老師建立／套用範本，再回到此頁查看。" />;
   return (

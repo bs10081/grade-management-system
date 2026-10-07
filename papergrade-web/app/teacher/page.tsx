@@ -2,13 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { TeacherDashboard } from "@/components/teacher-dashboard";
 import { ConsoleShell } from "@/components/console-shell";
+import { currentRole } from "@/lib/auth/page-guard";
 
 export const metadata: Metadata = { title: "老師風險總覽" };
 
-export default function TeacherPage() {
+export default async function TeacherPage() {
+  const role = await currentRole();
   return (
     <ConsoleShell
-      role="teacher"
+      role={role}
       eyebrow="COURSE INTELLIGENCE"
       title="管理學 · 學習風險總覽"
       description="即時加總每位學生的權重成績、缺漏與風險分級；所有異動皆有 audit，差異回報請至對應頁面逐件核對。"

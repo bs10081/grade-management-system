@@ -367,7 +367,8 @@ td small { display: block; color: var(--muted); }
 
 @media (max-width: 680px) {
   .page-width { width: min(100% - 24px, 1180px); }
-  .site-header { position: relative; }
+  /* 頁首在手機寬度也要 sticky：它是手機上看「首頁／登入／登出」的唯一出口，
+   *  設成 relative 會跟著長頁捲走，要捲回最頂才找得到導覽。 */
   .header-inner { padding-inline: 12px; }
   .brand small { display: none; }
   .session-switcher { border: 0; padding: 0; }

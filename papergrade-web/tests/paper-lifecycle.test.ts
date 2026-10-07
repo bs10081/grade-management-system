@@ -30,16 +30,16 @@ describe("paper token lifecycle", () => {
       .toThrowError(expect.objectContaining({ code: "TOKEN_SUPERSEDED", status: 410 }));
   });
 
-  it("revokes an active paper and rejects stale versions or non-teachers", () => {
+  it("revokes an active paper for staff and rejects stale versions or students", () => {
     const repo = createMemoryRepository(makeSeedState());
     const teacher = repo.findUser("user-teacher")!;
     const paper = repo.findPaperByToken(tokenFromBody("M4R8YC6TQP"))!;
-    expect(() => revokePaper(repo, repo.findUser("user-ta")!, paper.id, 1, "無效紙本", "ta-revoke"))
-      .toThrowError(expect.objectContaining({ code: "FORBIDDEN" }));
+    expect(() => revokePaper(repo, repo.findUser("user-amy")!, paper.id, 1, "學生無權", "student-revoke"))
+      .toThrowError(expect.objectContaining({ code: "FORBIDDEN", status: 403 }));
     expect(() => revokePaper(repo, teacher, paper.id, 2, "錯誤版本", "stale-revoke"))
       .toThrowError(expect.objectContaining({ code: "VERSION_CONFLICT" }));
 
-    const result = revokePaper(repo, teacher, paper.id, 1, "印刷內容錯誤，永久作廢", "revoke-1");
+    const result = revokePaper(repo, repo.findUser("user-ta")!, paper.id, 1, "印刷內容錯誤，永久作廢", "revoke-1");
     expect(result.paper).toMatchObject({ status: "revoked", version: 1 });
     expect(() => resolvePaper(repo, repo.findUser("user-ben")!, paper.token))
       .toThrowError(expect.objectContaining({ code: "TOKEN_REVOKED", status: 410 }));

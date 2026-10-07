@@ -28,27 +28,34 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: "governance",
-    label: "治理",
-    roles: ["teacher"],
+    id: "grades",
+    label: "成績管理",
+    roles: ["assistant", "teacher"],
     items: [
-      { href: "/teacher", label: "風險總覽" },
-      { href: "/teacher/governance", label: "改分審核" },
+      { href: "/teacher", label: "學習風險總覽" },
       { href: "/teacher/discrepancies", label: "差異回報" },
-      { href: "/teacher/gradebook", label: "成績簿權重" },
+      { href: "/teacher/gradebook", label: "成績簿與匯出" },
       { href: "/teacher/academic-operations", label: "公布・出席・補考" },
     ],
   },
   {
     id: "papers",
     label: "紙本",
-    roles: ["teacher"],
+    roles: ["assistant", "teacher"],
     items: [
       { href: "/teacher/templates", label: "評量範本" },
       { href: "/teacher/papers", label: "補印與作廢" },
     ],
   },
-  { id: "audit", label: "稽核", roles: ["teacher"], items: [{ href: "/audit", label: "操作稽核紀錄" }] },
+  { id: "audit", label: "稽核", roles: ["assistant", "teacher"], items: [{ href: "/audit", label: "操作稽核紀錄" }] },
+  {
+    id: "governance",
+    label: "治理",
+    roles: ["teacher"],
+    items: [
+      { href: "/teacher/governance", label: "政策與改分審核" },
+    ],
+  },
   { id: "me", label: "我的", roles: ["student"], items: [{ href: "/student", label: "我的紙本成績" }] },
 ];
 
@@ -59,7 +66,7 @@ export function ConsoleNav({ role }: { role: Role }) {
   const [badges, setBadges] = useState<Badges | null>(null);
 
   useEffect(() => {
-    if (role !== "teacher") return;
+    if (role !== "teacher" && role !== "assistant") return;
     apiFetch<{ id: string; name: string; term: string; role: string }[]>("/api/courses")
       .then((courses) => {
         if (!courses.length) return undefined;
@@ -86,15 +93,19 @@ export function ConsoleNav({ role }: { role: Role }) {
       {NAV_GROUPS.filter((group) => group.roles.includes(role)).map((group) => (
         <details className="ui-navgroup" key={group.id} open>
           <summary>{group.label}</summary>
-          {group.items.map((item) => {
-            const badge = badgeFor(item.href);
-            return (
-              <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}>
-                {item.label}
-                {badge ? <span className="ui-badge">{badge}</span> : null}
-              </Link>
-            );
-          })}
+          {/* `<details>` 的內容在 shadow slot 裡：容器排 flex/grid 只看到 `summary`
+           *  與 slot 兩個盒子，連結無法被排進同一列。手機導覽列需要一個可排的盒子。 */}
+          <div className="ui-navgroup-items">
+            {group.items.map((item) => {
+              const badge = badgeFor(item.href);
+              return (
+                <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}>
+                  {item.label}
+                  {badge ? <span className="ui-badge">{badge}</span> : null}
+                </Link>
+              );
+            })}
+          </div>
         </details>
       ))}
     </nav>

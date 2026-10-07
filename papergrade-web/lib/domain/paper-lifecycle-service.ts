@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { requireTeacher } from "@/lib/auth";
+import { requireStaff } from "@/lib/auth";
 import type { Repository } from "@/lib/repository/repository";
 import type { Paper, User } from "./types";
 import { errors } from "./errors";
 import { generateOpaqueToken } from "./token";
 
 function authorizeManagement(repo: Repository, actor: User, paper: Paper) {
-  requireTeacher(actor);
+  requireStaff(actor);
   const course = repo.findCourse(paper.courseId);
   if (!course || !course.memberIds.includes(actor.id)) throw errors.notFound("紙本");
 }

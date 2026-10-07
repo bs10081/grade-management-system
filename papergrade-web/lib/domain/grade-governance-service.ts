@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { requireTeacher } from "@/lib/auth";
+import { requireStaff, requireTeacher } from "@/lib/auth";
 import type { Repository } from "@/lib/repository/repository";
 import type { Course, Grade, GradeChangeRequest, User } from "./types";
 import { errors } from "./errors";
@@ -12,12 +12,20 @@ export interface CourseGovernanceInput {
   reason: string;
 }
 
+function staffCourse(repo: Repository, actor: User, courseId: string): Course {
+  requireStaff(actor);
+  const course = repo.findCourse(courseId);
+  if (!course || !course.memberIds.includes(actor.id)) throw errors.notFound("課程");
+  return course;
+}
+
 function teacherCourse(repo: Repository, actor: User, courseId: string): Course {
   requireTeacher(actor);
   const course = repo.findCourse(courseId);
   if (!course || !course.memberIds.includes(actor.id)) throw errors.notFound("課程");
   return course;
 }
+
 
 export function getCourseGovernance(repo: Repository, actor: User, courseId: string) {
   const course = teacherCourse(repo, actor, courseId);
@@ -158,12 +166,12 @@ export function unlockGrade(
   expectedVersion: number,
   reason: string,
 ) {
-  requireTeacher(actor);
+  requireStaff(actor);
   const grade = repo.findGradeById(gradeId);
   if (!grade) throw errors.notFound("成績");
   const assessment = repo.findAssessment(grade.assessmentId);
   if (!assessment) throw errors.notFound("評量");
-  const course = teacherCourse(repo, actor, assessment.courseId);
+  const course = staffCourse(repo, actor, assessment.courseId);
   if (course.isLocked) throw errors.courseLocked({ course_id: course.id });
   if (grade.version !== expectedVersion) {
     throw errors.versionConflict({ entity: "grade", current_version: grade.version });

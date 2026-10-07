@@ -16,7 +16,7 @@ type NavEntry = { href: string; label: string; roles: Role[] };
  * - 手機 App（`/m/*`）與桌面控制台（`/ta/*`、`/teacher/*`、`/audit`）由各自的殼
  *   提供導覽，這裡只留品牌與身分切換，不再平鋪 9 個連結。
  * - 其餘頁面（首頁、學生端、紙本查詢）維持精簡列，且**只列該角色用得到的項目**：
- *   學生不會看到「老師總覽／稽核」，助教不會看到治理頁。權限由 API 把關，
+ *   學生不會看到「成績管理／稽核」，助教看得到成績管理與稽核、看不到治理頁。權限由 API 把關，
  *   導覽不該把用不到的入口擺在學生眼前。
  * - 未登入時不列任何角色入口（點了也只會被路由守門導向登入頁），只給登入。
  */
@@ -26,8 +26,8 @@ const NAV: NavEntry[] = [
   { href: "/student", label: "學生", roles: ["student"] },
   { href: "/m", label: "手機登分", roles: ["assistant", "teacher"] },
   { href: "/ta/scan", label: "快速登分", roles: ["assistant", "teacher"] },
-  { href: "/teacher", label: "老師總覽", roles: ["teacher"] },
-  { href: "/audit", label: "稽核", roles: ["teacher"] },
+  { href: "/teacher", label: "成績總覽", roles: ["assistant", "teacher"] },
+  { href: "/audit", label: "稽核", roles: ["assistant", "teacher"] },
 ];
 
 export function Header() {

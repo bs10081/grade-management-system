@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Repository } from "@/lib/repository/repository";
 import type { Assessment, CourseTemplate, User } from "./types";
-import { requireTeacher } from "@/lib/auth";
+import { requireStaff } from "@/lib/auth";
 import { errors } from "./errors";
 import { generateOpaqueToken } from "./token";
 
@@ -18,14 +18,14 @@ export interface TemplateInput {
 }
 
 export function listTemplates(repo: Repository, actor: User, courseId: string) {
-  requireTeacher(actor);
+  requireStaff(actor);
   const course = repo.findCourse(courseId);
   if (!course || !course.memberIds.includes(actor.id)) throw errors.notFound("課程");
   return repo.listTemplates(courseId);
 }
 
 export function createTemplate(repo: Repository, actor: User, courseId: string, input: TemplateInput) {
-  requireTeacher(actor);
+  requireStaff(actor);
   const course = repo.findCourse(courseId);
   if (!course || !course.memberIds.includes(actor.id)) throw errors.notFound("課程");
   const now = new Date().toISOString();
@@ -53,7 +53,7 @@ export function applyTemplate(
   idempotencyKey: string,
   title?: string,
 ) {
-  requireTeacher(actor);
+  requireStaff(actor);
   const template = repo.state().templates.find((item) => item.id === templateId);
   if (!template) throw errors.notFound("範本");
   const course = repo.findCourse(template.courseId);

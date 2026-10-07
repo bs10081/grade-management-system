@@ -26,7 +26,9 @@ PaperGrade Web 是一個可直接執行的 Next.js App Router Application，完�
 - 同裝置相同掃描值 1.5 秒內會 debounce；投影隱私模式會遮蔽學生與成績資訊。
 - 支援漸進式 `BarcodeDetector` 相機模式：紙本階段只接受單一 QR、成績階段只接受 Code128；不支援或未授權時保留鍵盤 wedge／手動輸入 fallback。
 
-### 老師端
+### 成績管理端（助教與老師同權）
+
+助教與老師都是課程 staff：看得到所有人的成績、登分、解鎖、處理差異回報、建立／套用範本、補印作廢、匯出 CSV、讀稽核紀錄。政策槓桿（課程鎖、送審門檻、分類權重、改分審核、成績公布、補考）保留給老師。
 
 - `/teacher` 依評量權重、目前成績與缺漏數即時計算 `critical / watch / on_track`。
 - `/teacher/gradebook` 管理六類 course category weights；分類內先按 assessment item weight 平均，再以實際存在分類的權重總和作總成績分母，完整保留舊版 `with_total` 語意，不強迫權重合計為 100。
@@ -34,11 +36,11 @@ PaperGrade Web 是一個可直接執行的 Next.js App Router Application，完�
 - 每筆預警提供具體原因（例如低於 60%、尚缺幾筆成績）。
 - `/teacher/templates` 可建立課程專屬評量範本，封裝類別、滿分、權重、預警線與上課日期（`lessonDate`，選填 `YYYY-MM-DD`）；套用時一併帶入評量的 `lessonDate`。
 - 套用範本會建立 assessment，並為課程內每位學生產生新的 cryptographically random opaque token。
-- `/audit` 僅老師可看，呈現 actor、action、old/new value、note 與 timestamp。
+- `/audit` 助教與老師都可看，呈現 actor、action、old/new value、note 與 timestamp。
 - `/teacher/papers` 支援 QR 補印與作廢；補印原子建立新版本並使舊 token `superseded`，作廢與補印都要求原因、冪等鍵與 audit。
 - `/teacher/discrepancies` 集中處理學生的紙本／系統分數差異；待處理項目會進入 dashboard 的資料品質佇列。
-- `/teacher/governance` 可設定儲存後鎖定、助教改分送審門檻與整門課程鎖定，並以 old/new、理由、申請人與 grade version 審核或駁回改分。
-- `/teacher/academic-operations` 提供 assessment-level 公布／撤回、preview checksum、請假／曠課／遲到紀錄，以及 `replace / max / latest` 補考建立流程。
+- `/teacher/governance`（老師專屬）可設定儲存後鎖定、助教改分送審門檻與整門課程鎖定，並以 old/new、理由、申請人與 grade version 審核或駁回改分。
+- `/teacher/academic-operations` 提供 assessment-level 公布／撤回、preview checksum、請假／曠課／遲到紀錄，以及 `replace / max / latest` 補考建立流程；公布與補考是老師動作，助教在畫面上只讀。
 - 未公布評量對學生固定回 `grade.state=not_published`，不透露是否已登分；學生資料 API 一律使用 `private, no-store`。
 - 請假 bypass 在讀取／計算時依 `lessonDate + leave` 回溯導出，absent、late 與無日期評量不會觸發；補考有效成績保留主考／補考來源與採計政策。
 - Dashboard 將 discrepancy 與待核准改分放在獨立「資料品質待辦」，不會因行政核對事件提高學生的學習風險分級。
@@ -135,24 +137,26 @@ token 由 Node.js `crypto.randomBytes` 產生，使用排除 `0/O/1/I` 的 Base3
 | `GET /api/student/papers/[token]` | student owner | 本人成績核對 |
 | `GET /api/papers/resolve?token=` | owner 或 course staff | 角色感知 resolve |
 | `POST /api/grades` | assistant / teacher | 需要 `Idempotency-Key` 與 `expectedVersion` |
-| `GET /api/teacher/dashboard` | teacher | 加權進度與預警 |
-| `GET/PATCH /api/teacher/grade-configuration` | teacher | 六分類權重、版本條件、course lock 與 audit |
-| `POST /api/teacher/exports/course-grades` | teacher | 建立具 SHA-256 稽核快照的 UTF-8 CSV |
+| `GET /api/teacher/dashboard` | staff | 加權進度與預警 |
+| `GET /api/teacher/grade-configuration` | staff | 六分類權重（助教唯讀檢視） |
+| `PATCH /api/teacher/grade-configuration` | teacher | 分類權重變更、版本條件、course lock 與 audit |
+| `POST /api/teacher/exports/course-grades` | staff | 建立具 SHA-256 稽核快照的 UTF-8 CSV |
 | `GET/PATCH /api/teacher/governance` | teacher | 讀取／更新成績治理政策與課程鎖 |
 | `GET /api/teacher/grade-change-requests` | teacher | 改分審核佇列 |
 | `PATCH /api/teacher/grade-change-requests/[id]` | teacher | 冪等核准／駁回，核准前重查 grade version |
-| `POST /api/teacher/grades/[id]/unlock` | teacher | 具版本條件與原因的個別成績解鎖 |
-| `GET /api/teacher/academic-operations` | teacher | 評量公布、出席、補考操作摘要 |
-| `POST /api/teacher/attendance` | teacher | 記錄 leave／absent／late，受 course lock 保護 |
+| `POST /api/teacher/grades/[id]/unlock` | staff | 具版本條件與原因的個別成績解鎖 |
+| `GET /api/teacher/academic-operations` | staff | 評量公布、出席、補考操作摘要 |
+| `POST /api/teacher/attendance` | staff | 記錄 leave／absent／late，受 course lock 保護 |
 | `POST /api/teacher/assessments/[id]/makeup` | teacher | 建立獨立補考 assessment 與每生紙本 |
-| `GET/POST /api/teacher/assessments/[id]/publication` | teacher | checksum 預覽與冪等公布／撤回 |
-| `GET/POST /api/templates` | teacher | 列表／建立範本 |
-| `POST /api/templates/[id]/apply` | teacher | 版本化、冪等套用 |
-| `GET /api/audit` | teacher | append-only 操作軌跡 |
+| `GET /api/teacher/assessments/[id]/publication` | staff | checksum 預覽 |
+| `POST /api/teacher/assessments/[id]/publication` | teacher | 冪等公布／撤回 |
+| `GET/POST /api/templates` | staff | 列表／建立範本 |
+| `POST /api/templates/[id]/apply` | staff | 版本化、冪等套用 |
+| `GET /api/audit` | staff | append-only 操作軌跡 |
 | `POST /api/student/discrepancies` | student owner | 建立不直接改分的差異回報 |
-| `GET/PATCH /api/teacher/discrepancies/**` | teacher | 列出與處理差異回報 |
-| `POST /api/papers/[id]/reissue` | teacher | 補印新 token、舊 token superseded |
-| `POST /api/papers/[id]/revoke` | teacher | 永久作廢紙本 token |
+| `GET/PATCH /api/teacher/discrepancies/**` | staff | 列出與處理差異回報 |
+| `POST /api/papers/[id]/reissue` | staff | 補印新 token、舊 token superseded |
+| `POST /api/papers/[id]/revoke` | staff | 永久作廢紙本 token |
 
 站內導向與 session cookie 一律以「這次請求的 Host」為基準（`lib/auth/config.ts:requestOrigin`），
 所以 Tailscale IP、MagicDNS 名稱、LAN IP 與學校 domain 同時可用，不會被打回 `PAPERGRADE_BASE_URL`。

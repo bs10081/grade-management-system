@@ -2,13 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PaperLifecycleManager } from "@/components/paper-lifecycle-manager";
 import { ConsoleShell } from "@/components/console-shell";
+import { currentRole } from "@/lib/auth/page-guard";
 
 export const metadata: Metadata = { title: "紙本生命週期" };
 
-export default function PaperLifecyclePage() {
+export default async function PaperLifecyclePage() {
+  const role = await currentRole();
   return (
     <ConsoleShell
-      role="teacher"
+      role={role}
       eyebrow="PAPER LIFECYCLE"
       title="紙本補印與作廢"
       description="補印會建立新版本與新 QR，舊 token 立即 superseded；所有操作均需原因、版本檢查與 audit。"

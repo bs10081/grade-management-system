@@ -33,13 +33,15 @@ describe("course grade export", () => {
     expect(result.filename).toContain("20260716.csv");
   });
 
-  it("neutralizes spreadsheet formulas and rejects non-teachers", () => {
+  it("neutralizes spreadsheet formulas and lets assistants export, students never", () => {
     const state = makeSeedState();
     state.users.find((item) => item.id === "user-amy")!.displayName = "=HYPERLINK(\"bad\")";
     const repo = createMemoryRepository(state);
     const result = createCourseGradeExport(repo, repo.findUser("user-teacher")!, DEMO_COURSE_ID);
     expect(result.content).toContain("\"'=HYPERLINK(\"\"bad\"\")\"");
-    expect(() => createCourseGradeExport(repo, repo.findUser("user-ta")!, DEMO_COURSE_ID))
-      .toThrowError(expect.objectContaining({ code: "FORBIDDEN" }));
+    const byTa = createCourseGradeExport(repo, repo.findUser("user-ta")!, DEMO_COURSE_ID);
+    expect(byTa.snapshot.rowCount).toBe(result.snapshot.rowCount);
+    expect(() => createCourseGradeExport(repo, repo.findUser("user-amy")!, DEMO_COURSE_ID))
+      .toThrowError(expect.objectContaining({ code: "FORBIDDEN", status: 403 }));
   });
 });

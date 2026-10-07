@@ -26,6 +26,12 @@ export const HOME_BY_ROLE: Record<Role, string> = {
   teacher: "/teacher",
 };
 
+/** 頁面殼層需要實際身分（layout 已守門，這裡只供導覽/動作顯示）。 */
+export async function currentRole(): Promise<Role> {
+  const user = await getCurrentUser();
+  return user?.role ?? "student";
+}
+
 export async function requireRoles(roles: Role[], returnTo: string): Promise<void> {
   if (configuredAuthenticationMode() === "demo") return;
 
