@@ -14,7 +14,6 @@ export default async function TeacherPage() {
       role={role}
       eyebrow="COURSE INTELLIGENCE"
       title="管理學 · 學習風險總覽"
-      description="即時加總每位學生的權重成績、缺漏與風險分級；所有異動皆有 audit，差異回報請至對應頁面逐件核對。"
       actions={
         <>
           <Button variant="outline" render={<Link href="/audit" />}>稽核紀錄</Button>

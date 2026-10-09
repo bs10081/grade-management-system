@@ -242,7 +242,7 @@ export function MobileScan() {
     const entry = undoStack.at(-1);
     if (!paper || !entry) return;
     if (entry.score === null) {
-      notify("warn", "⚠ 上一筆原本沒有成績；要撤銷本次登分請用桌面控制台的逐筆處理。");
+      notify("warn", "⚠ 上一筆原本沒有成績。");
       return;
     }
     setScore(String(entry.score));
@@ -305,7 +305,7 @@ export function MobileScan() {
       <div className="ui-app-body scroll">
         {!assessmentId && !paper ? (
           <Alert>
-            <AlertDescription>尚未選評量。請到 <Link href="/m">/m</Link> 選一場；從「單」點某張紙本會直接落點在這裡。</AlertDescription>
+            <AlertDescription>尚未選評量。請到 <Link href="/m">/m</Link> </AlertDescription>
           </Alert>
         ) : null}
 

@@ -147,9 +147,7 @@ export function MobilePack() {
                       投影隱私（遮蔽姓名）：{settings.privacy ? "開" : "關"}
                     </Button>
                   </div>
-                  <p className="m-0 text-[var(--ui-meta)] text-muted-foreground">
-                    設定只存在這支手機的 localStorage；成績與清單一律以伺服器為準。
-                  </p>
+                  
                 </>
               ) : <p className="text-muted-foreground">載入設定中…</p>}
             </div>
@@ -178,13 +176,13 @@ export function MobilePack() {
                     onClick={() => {
                       if (!armClear) { setArmClear(true); return; }
                       setArmClear(false);
-                      setError("此 App 沒有批次清除成績的 API（成績採 append-only 稽核，屬治理權限）。請到桌面控制台逐筆處理。");
+                      setError("不提供批次清除；請到桌面控制台逐筆處理。");
                     }}
                   >
                     {armClear ? "再點一次確認：清除全部成績" : "清除全部成績（二次確認）"}
                   </Button>
                   <Alert>
-                    <AlertDescription>成績寫入採 append-only 稽核，手機端不提供批次清除；需要逐筆處理請到桌面控制台。</AlertDescription>
+                    <AlertDescription>不提供批次清除；請到桌面控制台逐筆處理。</AlertDescription>
                   </Alert>
                 </>
               ) : (

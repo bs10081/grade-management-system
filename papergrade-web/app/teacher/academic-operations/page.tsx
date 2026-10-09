@@ -14,7 +14,6 @@ export default async function AcademicOperationsPage() {
       role={role}
       eyebrow="ACADEMIC OPERATIONS"
       title="公布、出席與補考"
-      description="未公布成績對學生完全隱藏；請假在計算時回溯 bypass，補考以獨立 assessment 與採計政策保留來源。"
     >
       <div className="page-width grid content-start gap-4">
         <AcademicOperationsManager />

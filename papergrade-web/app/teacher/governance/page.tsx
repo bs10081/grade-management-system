@@ -12,7 +12,6 @@ export default function GradeGovernancePage() {
       role="teacher"
       eyebrow="GRADE GOVERNANCE"
       title="成績治理與改分審核"
-      description="以課程鎖、寫入後鎖定、差額送審、樂觀版本與完整 audit 控制高風險改分。"
     >
       <div className="page-width">
         <GradeGovernanceManager />

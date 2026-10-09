@@ -14,7 +14,6 @@ export default async function DiscrepanciesPage() {
       role={role}
       eyebrow="GRADE RECONCILIATION"
       title="成績差異回報"
-      description="學生回報只建立資料品質事件，不直接修改成績；正式更正仍走版本鎖、覆寫確認與 audit。"
     >
       <div className="page-width grid content-start gap-4">
         <DiscrepancyManager />

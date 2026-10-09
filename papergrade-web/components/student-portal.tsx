@@ -60,13 +60,13 @@ export function StudentPortal() {
         <section className="sticky top-[100px] rounded-xl border border-border bg-card p-7 max-[1000px]:static">
           <p className="eyebrow">MY PAPER RECORD</p>
           <h2 className="mt-10 font-heading text-[32px]">{papers[0]?.student.displayName}</h2>
-          <p className="text-muted-foreground">學號 {papers[0]?.student.studentId} · 系統只回傳此帳號本人擁有的紙本</p>
-          <div className="mt-7 grid gap-1 rounded-xl bg-accent p-[15px] text-[11px] text-accent-foreground"><strong>隱私保護</strong><span>他人的有效 QR token 對此帳號也只會得到「找不到紙本」。</span></div>
+          <p className="text-muted-foreground">學號 {papers[0]?.student.studentId}</p>
+          <div className="mt-7 grid gap-1 rounded-xl bg-accent p-[15px] text-[11px] text-accent-foreground"><strong>隱私保護</strong><span>他人的 QR token 只會得到「找不到紙本」。</span></div>
         </section>
         <section className="grid gap-[11px] rounded-xl border border-border bg-card p-[22px]">
           <p className="eyebrow">SCAN MY PAPER</p>
           <h3 className="m-0 font-heading text-[20px]">掃自己的紙本 QR 看成績</h3>
-          <p className="text-muted-foreground">對準考卷右上角的 QR；掃到後直接進入該紙本的核對頁。相機需要 HTTPS 或本機位置。</p>
+          <p className="text-muted-foreground">對準考卷右上角的 QR，掃到後直接進入核對頁。</p>
           <ScanEngine
             formats={["qr_code"]}
             label="開啟相機掃我的 QR"

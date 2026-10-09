@@ -14,7 +14,6 @@ export default async function TemplatesPage() {
       role={role}
       eyebrow="COURSE MODULES"
       title="課程評量範本"
-      description="封裝滿分、權重、預警線與登分類別；套用時自動建立評量與每位學生的 opaque paper token。"
     >
       <div className="page-width grid content-start gap-4">
         <TemplateStudio />

@@ -9,13 +9,6 @@ const roles = [
   { href: "/teacher", n: "04", label: "老師端", title: "從成績看見風險", body: "加權進度、缺漏與預警原因集中呈現；可用課程範本快速建立下一個評量。", action: "查看老師總覽" },
 ];
 
-const security = [
-  { n: "01", title: "Ownership first", body: "學生跨帳號掃描有效 token 仍得到 404。" },
-  { n: "02", title: "Safe retries", body: "Idempotency-Key 避免網路重送造成重複登分。" },
-  { n: "03", title: "No silent overwrite", body: "樂觀鎖與明確覆寫確認擋下競態條件。" },
-  { n: "04", title: "Append-only trail", body: "每次成績變更保留 actor、前後值與時間。" },
-];
-
 export default function Home() {
   return (
     <>
@@ -62,7 +55,6 @@ export default function Home() {
             <p className="eyebrow">ONE SYSTEM, FOUR VIEWS</p>
             <h2 className="m-0 font-heading text-[32px] font-medium tracking-[-.025em]">同一筆資料，為每個角色做對的事</h2>
           </div>
-          <p className="w-[310px] text-[13px] text-muted-foreground max-[680px]:w-auto">請先從右上角登入：學生用學號、助教與老師用帳號。未登入連到任何工作區都只會回到登入頁。</p>
         </div>
         <div className="grid gap-3.5 min-[1080px]:grid-cols-4 max-[680px]:grid-cols-1 max-[1000px]:grid-cols-3">
           {roles.map((role) => (
@@ -81,24 +73,6 @@ export default function Home() {
                 {role.action} <span className="float-right text-base">↗</span>
               </strong>
             </Link>
-          ))}
-        </div>
-      </section>
-
-      {/* ---- 安全帶 ---- */}
-      <section className="border-y border-border bg-secondary text-foreground">
-        <div className="page-width grid py-[42px] min-[681px]:grid-cols-4 max-[680px]:grid-cols-1">
-          {security.map((item, index) => (
-            <div
-              key={item.n}
-              className={`px-6 max-[680px]:border-b max-[680px]:border-border max-[680px]:px-0 max-[680px]:py-5 ${
-                index === 0 ? "min-[681px]:pl-0" : "min-[681px]:border-l min-[681px]:border-border"
-              } ${index === security.length - 1 ? "min-[681px]:border-r-0" : ""}`}
-            >
-              <span className="font-heading text-xs text-brand">{item.n}</span>
-              <strong className="my-[7px] block font-heading text-lg">{item.title}</strong>
-              <p className="m-0 text-[11px] text-muted-foreground">{item.body}</p>
-            </div>
           ))}
         </div>
       </section>

@@ -123,7 +123,7 @@ export function GradebookManager() {
         checksum: response.headers.get("x-papergrade-export-sha256") ?? "",
       };
       setLastExport(exported);
-      setMessage("已建立 CSV 與稽核快照；檔案使用 UTF-8 BOM，可直接由 Excel 開啟。");
+      setMessage("已建立 CSV 與稽核快照。");
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -156,14 +156,14 @@ export function GradebookManager() {
           </Field>
           <Button type="submit" loading={busy} disabled={busy || configuration.course.isLocked}>{busy ? "處理中" : "儲存全部權重"}</Button>
         </>}
-        {!isTeacher && <Alert variant="default"><AlertDescription>分類權重由老師設定；助教可檢視並使用同一套公式匯出。</AlertDescription></Alert>}
+        {!isTeacher && <Alert variant="default"><AlertDescription></AlertDescription></Alert>}
       </form>
     </section>
 
     <section className="sticky top-[100px] rounded-xl border border-border bg-card p-6 max-[1000px]:static">
       <div className="mb-5 flex items-end justify-between gap-[30px]"><div><p className="eyebrow">AUDITABLE EXPORT</p><h2 className="m-0 font-heading text-[32px] font-medium tracking-[-.025em]">教師成績匯出</h2></div></div>
-      <p className="text-[11px] text-muted-foreground">匯出內容包含六個分類分數、目前總成績、實際採計權重分母、缺漏、請假免計與原始考試低分旗標。</p>
-      <ul className="mb-[22px] pl-[18px] text-[11px] text-muted-foreground"><li>UTF-8 BOM CSV，可直接以 Excel 開啟</li><li>避免試算表公式注入</li><li>每次匯出保存 SHA-256、權重版本與成績版本快照</li></ul>
+      
+      <ul className="mb-[22px] pl-[18px] text-[11px] text-muted-foreground"><li>UTF-8 BOM CSV，可直接以 Excel 開啟</li><li>避免試算表公式注入</li><li></li></ul>
       <Button variant="outline" type="button" onClick={downloadExport} disabled={busy}>建立並下載 CSV</Button>
       {lastExport && <div className="mt-[18px] grid gap-1 rounded-xl bg-accent p-3.5"><span className="text-[11px] text-muted-foreground">Export ID</span><code className="break-all text-[11px]">{lastExport.id}</code><span className="text-[11px] text-muted-foreground">SHA-256</span><code className="break-all text-[11px]">{lastExport.checksum}</code></div>}
       {message && <Alert variant="success" className="mt-4"><AlertDescription>{message}</AlertDescription></Alert>}

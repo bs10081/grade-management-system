@@ -187,16 +187,16 @@ export function GradeGovernanceManager() {
       <form onSubmit={savePolicy} className="mt-5 grid gap-4">
         <Field className="grid grid-cols-[auto_1fr] items-start gap-2.5 rounded-xl border border-border bg-accent p-3.5">
           <Checkbox id="grade-lock-on-save" className="mt-0.5" checked={draft.gradeLockOnSave} onCheckedChange={(checked) => setDraft({ ...draft, gradeLockOnSave: checked })} disabled={governance.isLocked} />
-          <FieldLabel htmlFor="grade-lock-on-save" className="flex-col items-start gap-0.5"><strong>儲存後鎖定成績</strong><small className="font-normal text-muted-foreground">每次正式寫入後即鎖定；後續助教修改自動轉為待審。</small></FieldLabel>
+          <FieldLabel htmlFor="grade-lock-on-save" className="flex-col items-start gap-0.5"><strong>儲存後鎖定成績</strong><small className="font-normal text-muted-foreground">寫入後即鎖定</small></FieldLabel>
         </Field>
         <Field className="gap-1.5">
           <FieldLabel htmlFor="threshold" className="text-[10px] font-bold text-muted-foreground">助教改分送審門檻</FieldLabel>
           <Input id="threshold" type="number" min="0" step="0.1" value={draft.threshold} onChange={(event) => setDraft({ ...draft, threshold: event.target.value })} placeholder="留空表示不設差額門檻" disabled={governance.isLocked} />
-          <FieldDescription>新舊分數的絕對差大於此值時，只建立申請、不直接改分。</FieldDescription>
+          <FieldDescription>新舊分數絕對差超過此值即送審</FieldDescription>
         </Field>
         <Field className="grid grid-cols-[auto_1fr] items-start gap-2.5 rounded-xl border border-destructive/32 bg-destructive/4 p-3.5">
           <Checkbox id="course-lock" className="mt-0.5" checked={draft.isLocked} onCheckedChange={(checked) => setDraft({ ...draft, isLocked: checked })} />
-          <FieldLabel htmlFor="course-lock" className="flex-col items-start gap-0.5"><strong>鎖定整門課程</strong><small className="font-normal text-muted-foreground">鎖定期間登分、審核套用與個別解鎖全部回傳 423。</small></FieldLabel>
+          <FieldLabel htmlFor="course-lock" className="flex-col items-start gap-0.5"><strong>鎖定整門課程</strong></FieldLabel>
         </Field>
         <Field className="gap-1.5">
           <FieldLabel htmlFor="policy-reason" className="text-[10px] font-bold text-muted-foreground">政策變更原因</FieldLabel>
@@ -219,7 +219,7 @@ export function GradeGovernanceManager() {
         </Field>
         <div className="col-span-full flex flex-wrap justify-end gap-2.5"><Button type="submit" variant={reviewDraft.decision === "approved" ? "default" : "destructive"} loading={busy}>{reviewDraft.decision === "approved" ? "確認核准並套用" : "確認駁回"}</Button><Button variant="ghost" type="button" onClick={() => { setReviewDraft(null); setReviewNote(""); }} disabled={busy}>取消</Button></div>
       </form>}
-      {requests.length === 0 ? <EmptyState title="目前沒有改分申請" message="超過門檻或嘗試修改已鎖定成績時，申請會出現在這裡。" /> : <Table>
+      {requests.length === 0 ? <EmptyState title="目前沒有改分申請" message="目前沒有待審改分申請。" /> : <Table>
         <TableHeader><TableRow><TableHead>學生／評量</TableHead><TableHead>變更</TableHead><TableHead>申請依據</TableHead><TableHead>狀態</TableHead><TableHead>處理</TableHead></TableRow></TableHeader>
         <TableBody>{requests.map((item) => <TableRow key={item.id}>
           <TableCell className="whitespace-normal"><strong>{item.student.displayName}</strong><small className="block text-muted-foreground">{item.student.studentId} · {item.assessment.title}</small><small className="block text-muted-foreground">目前 grade v{item.currentGrade?.version ?? "?"}{item.currentGrade?.locked ? " · 已鎖定" : ""}</small></TableCell>

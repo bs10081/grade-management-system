@@ -96,7 +96,7 @@ export function AcademicOperationsManager() {
           reason: publicationReason.trim(),
         }),
       });
-      setMessage(publication.publish ? "成績已公布，學生現在可查看並比對紙本。" : "成績已撤回，學生端不再透露分數是否存在。");
+      setMessage(publication.publish ? "成績已公布，學生現在可查看並比對紙本。" : "成績已撤回。");
       setPublication(null); setPublicationReason(""); await load();
     } catch (reason) { setError((reason as Error).message); }
     finally { setBusy(false); }
@@ -110,7 +110,7 @@ export function AcademicOperationsManager() {
         method: "POST", headers: { "idempotency-key": crypto.randomUUID() },
         body: JSON.stringify({ courseId, ...attendance }),
       });
-      setMessage(attendance.recordType === "leave" ? "請假已記錄；同日有 lesson date 的作業／學習單會在計算時回溯 bypass。" : "出席事件已記錄；absent／late 不會觸發請假 bypass。");
+      setMessage(attendance.recordType === "leave" ? "請假已記錄。" : "出席事件已記錄。");
       setAttendance((current) => ({ ...current, note: "" }));
     } catch (reason) { setError((reason as Error).message); }
     finally { setBusy(false); }
@@ -125,7 +125,7 @@ export function AcademicOperationsManager() {
         method: "POST", headers: { "idempotency-key": crypto.randomUUID() },
         body: JSON.stringify({ title: makeup.title, assessmentDate: makeup.assessmentDate, scorePolicy: makeup.scorePolicy }),
       });
-      setMessage("補考／重考評量與每位學生的獨立紙本 QR 已建立；成績預設為草稿。");
+      setMessage("補考評量已建立。");
       setMakeup((current) => ({ ...current, title: "", assessmentDate: "" })); await load();
     } catch (reason) { setError((reason as Error).message); }
     finally { setBusy(false); }

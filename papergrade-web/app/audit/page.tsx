@@ -14,7 +14,6 @@ export default async function AuditPage() {
       role={role}
       eyebrow="APPEND-ONLY HISTORY"
       title="操作稽核紀錄"
-      description="助教與老師都可追溯每次成績與範本變更的操作者、時間、原因與前後值。"
     >
       <div className="page-width grid content-start gap-4">
         <AuditTrail />

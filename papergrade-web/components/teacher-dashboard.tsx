@@ -95,7 +95,6 @@ export function TeacherDashboard() {
         <div className="max-[680px]:col-span-2">
           <p className="eyebrow">DATA INTEGRITY</p>
           <h2 className="m-0 font-heading text-2xl">資料品質待辦</h2>
-          <small className="text-muted-foreground">不改變學生學習風險分級；請依原始紙本、版本與 audit 個別核對。</small>
         </div>
         <Link href="/teacher/discrepancies" className="grid min-h-[76px] content-center rounded-xl border border-border bg-accent px-[15px] py-3">
           <strong className="font-heading text-[27px] leading-none text-warning-foreground">{data.summary.openDiscrepancies}</strong>

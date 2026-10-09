@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { apiFetch } from "@/lib/client-api";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { BrandButton } from "@/components/brand-button";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
 /**
@@ -75,10 +75,6 @@ export function LoginForm({ returnTo }: { returnTo: string }) {
       <BrandButton loading={busy} size="lg" type="submit" className="w-full">
         {busy ? "登入中…" : "登入"}
       </BrandButton>
-      <FieldDescription className="leading-[1.7]">
-        密碼以 scrypt 加鹽雜湊後儲存；登入 session 為伺服器端 opaque token，
-        有效期間由 `PAPERGRADE_SESSION_HOURS` 決定。忘記密碼請向課程管理人員重設。
-      </FieldDescription>
     </form>
   );
 }

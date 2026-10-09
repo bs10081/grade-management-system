@@ -24,8 +24,7 @@ export function AppChrome({ children }: { children: ReactNode }) {
       <Header />
       <main className="min-h-[calc(100vh-150px)]">{children}</main>
       <footer className="mx-auto mt-0 flex w-full max-w-[1240px] items-center justify-between gap-5 border-t border-border px-6 pt-7 pb-[34px] text-xs tracking-[.04em] text-muted-foreground max-[680px]:flex-col">
-        <span>PaperGrade Web</span>
-        <span>帳號密碼／OIDC 登入 · PostgreSQL · Ownership · Audit · Optimistic lock</span>
+        <span>PaperGrade</span>
       </footer>
     </>
   );

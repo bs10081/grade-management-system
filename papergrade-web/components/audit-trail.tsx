@@ -14,8 +14,8 @@ export function AuditTrail() {
   const [error, setError] = useState("");
   useEffect(() => { apiFetch<Event[]>("/api/audit").then(setEvents).catch((reason: Error) => setError(reason.message)); }, []);
   if (error) return <EmptyState title="無法載入稽核紀錄" message={error} />;
-  if (!events) return <div className="grid min-h-[350px] place-items-center text-muted-foreground">正在載入 append-only audit trail…</div>;
-  if (!events.length) return <EmptyState title="目前沒有操作紀錄" message="請先以助教登分或老師建立／套用範本，再回到此頁查看。" />;
+  if (!events) return <div className="grid min-h-[350px] place-items-center text-muted-foreground">載入中…</div>;
+  if (!events.length) return <EmptyState title="目前沒有操作紀錄" message="目前沒有稽核記錄。" />;
   return (
     <section className="rounded-xl border border-border bg-card p-6.5">
       {events.map((event) => (

@@ -14,7 +14,6 @@ export default async function GradebookPage() {
       role={role}
       eyebrow="GRADEBOOK GOVERNANCE"
       title="成績簿設定與匯出"
-      description="保留舊版分類計算語意，並以版本與 checksum 建立可追溯的教師匯出。"
     >
       <div className="page-width grid content-start gap-4">
         <GradebookManager />

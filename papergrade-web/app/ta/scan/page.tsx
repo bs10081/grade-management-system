@@ -13,7 +13,6 @@ export default async function ScanPage() {
       role={user?.role ?? "assistant"}
       eyebrow="TWO-SCAN GRADE ENTRY"
       title="助教快速登分"
-      description="鍵盤 wedge 模式支援一般 USB／藍牙掃描槍。第一掃定位紙本，第二掃寫入分數。"
     >
       <div className="page-width grid content-start gap-4">
         <TaScanner />

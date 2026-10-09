@@ -14,7 +14,6 @@ export default async function PaperLifecyclePage() {
       role={role}
       eyebrow="PAPER LIFECYCLE"
       title="紙本補印與作廢"
-      description="補印會建立新版本與新 QR，舊 token 立即 superseded；所有操作均需原因、版本檢查與 audit。"
     >
       <div className="page-width grid content-start gap-4">
         <PaperLifecycleManager />
