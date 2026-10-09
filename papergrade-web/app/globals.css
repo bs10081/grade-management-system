@@ -22,7 +22,7 @@
 }
 @utility eyebrow {
   margin: 0 0 8px;
-  color: var(--primary);
+  color: var(--brand);
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.19em;
@@ -32,47 +32,49 @@
   font-feature-settings: "tnum";
 }
 
-/* ---- PaperGrade 設計系統 tokens（coss ui / shadcn 語義 + 品牌色） ---- */
+/* ---- PaperGrade 設計系統 tokens：coss 預設中性風 + 品牌綠 accent ---- */
 :root {
-  --background: #f6f4ee;            /* paper 暖紙底 */
-  --foreground: #15231f;            /* ink */
-  --card: #fffdf8;                  /* surface */
-  --card-foreground: #15231f;
-  --popover: #fffdf8;
-  --popover-foreground: #15231f;
-  --primary: #116149;               /* green */
-  --primary-foreground: #fffdf8;
-  --secondary: #ece9df;
-  --secondary-foreground: #15231f;
-  --muted: #eceae1;
-  --muted-foreground: #63716b;      /* muted 文字灰綠 */
-  --accent: #dff3e8;                /* mint */
+  --background: #fafafa;            /* coss neutral-50 */
+  --foreground: #262626;            /* neutral-800 */
+  --card: #ffffff;
+  --card-foreground: #262626;
+  --popover: #ffffff;
+  --popover-foreground: #262626;
+  --primary: #262626;               /* coss 中性實色按鈕 */
+  --primary-foreground: #fafafa;
+  --secondary: #f5f5f5;
+  --secondary-foreground: #262626;
+  --muted: #f5f5f5;
+  --muted-foreground: #737373;      /* neutral-500 */
+  --accent: #e6f4ec;                /* 薄荷：hover／選取態的綠 accent */
   --accent-foreground: #116149;
-  --destructive: #b43c35;           /* danger */
+  --destructive: #b43c35;
   --destructive-foreground: #9d332d;
   --info: #256b84;
   --info-foreground: #17495c;
   --success: #116149;
   --success-foreground: #0c513d;
-  --warning: #ad6a13;               /* watch */
+  --warning: #ad6a13;
   --warning-foreground: #8a5410;
-  --border: #dfe3dc;                /* line */
-  --input: #cbd3cd;
-  --ring: #1f8060;                  /* green-2 */
+  --border: #e5e5e5;                /* neutral-200 */
+  --input: #e0e0e0;
+  --ring: #116149;                  /* 綠色 focus ring＝品牌指紋 */
+  --brand: #116149;                 /* 品牌綠：CTA、mark、progress */
+  --brand-foreground: #fffdf8;
   --chart-1: #116149;
-  --chart-2: #d86e3b;               /* orange */
+  --chart-2: #d86e3b;
   --chart-3: #1f8060;
   --chart-4: #ad6a13;
-  --chart-5: #63716b;
-  --sidebar: #f1efe6;
-  --sidebar-foreground: #15231f;
-  --sidebar-primary: #116149;
-  --sidebar-primary-foreground: #fffdf8;
-  --sidebar-accent: #dff3e8;
+  --chart-5: #737373;
+  --sidebar: #fafafa;
+  --sidebar-foreground: #262626;
+  --sidebar-primary: #262626;
+  --sidebar-primary-foreground: #fafafa;
+  --sidebar-accent: #e6f4ec;
   --sidebar-accent-foreground: #116149;
-  --sidebar-border: #dfe3dc;
-  --sidebar-ring: #1f8060;
-  --radius: 0.75rem;
+  --sidebar-border: #e5e5e5;
+  --sidebar-ring: #116149;
+  --radius: 0.625rem;               /* coss 預設 */
   /* 品牌識別色（橘）：流程箭頭、chart-2；不映射到語義 token。 */
   --orange: #d86e3b;
 }
@@ -80,9 +82,7 @@
 body {
   margin: 0;
   color: var(--foreground);
-  background:
-    radial-gradient(circle at 7% 2%, rgba(205, 232, 215, .45), transparent 26rem),
-    var(--background);
+  background: var(--background);
   font-size: 15px;
   line-height: 1.6;
 }
@@ -171,6 +171,8 @@ button, select { cursor: pointer; }
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);

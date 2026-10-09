@@ -148,7 +148,7 @@ export function GradebookManager() {
       </Field>
       <form onSubmit={save} className="mt-5 grid gap-4">
         <div className="grid grid-cols-3 gap-2.5 max-[680px]:grid-cols-2">{configuration.weights.map((item) => <Field key={item.category} className="gap-1.5 rounded-xl border border-border bg-accent p-3"><FieldLabel htmlFor={`weight-${item.category}`} className="flex w-full justify-between text-[10px] font-bold text-muted-foreground">{item.label}<small className="font-normal">{`v${item.version}`}</small></FieldLabel><Input id={`weight-${item.category}`} type="number" min="0" max="100" step="0.1" value={draft[item.category] ?? "0"} onChange={(event) => setDraft({ ...draft, [item.category]: event.target.value })} disabled={busy || configuration.course.isLocked || !isTeacher} /></Field>)}</div>
-        <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 rounded-xl bg-foreground p-4 text-background"><span>設定權重合計</span><strong className="row-span-2 font-heading text-[34px] leading-none">{configuration.configuredWeightTotal}</strong><small className="text-background/70">{configuration.normalizationRule}</small></div>
+        <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 rounded-xl border border-border bg-secondary p-4"><span>設定權重合計</span><strong className="row-span-2 font-heading text-[34px] leading-none">{configuration.configuredWeightTotal}</strong><small className="text-muted-foreground">{configuration.normalizationRule}</small></div>
         {isTeacher && <>
           <Field className="gap-1.5">
             <FieldLabel htmlFor="weight-reason" className="text-[10px] font-bold text-muted-foreground">變更原因</FieldLabel>

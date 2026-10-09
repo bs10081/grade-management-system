@@ -5,7 +5,7 @@
 成績管理系統 for NCNU courses. Two cooperating halves in one repo:
 
 1. **Python console system** (`src/grade_tui/`) — the authoritative gradebook: student roster, classroom interaction points, assignments/worksheets, exams, attendance, weighted semester total, Excel export, grade emails. Only the **Console** mode is supported; the old Textual TUI is removed.
-2. **PaperGrade** (`papergrade-web/`, `papergrade-demo/`) — the paper-QR scan-to-grade workflow: per-student A4 worksheets with QR tokens, TA scanner, teacher governance, PostgreSQL-backed Next.js app.
+2. **PaperGrade** (`papergrade-web/`, `papergrade-demo/`) — the paper-QR scan-to-grade workflow: per-student A4 worksheets with QR tokens, TA scanner, teacher governance, PostgreSQL-backed Next.js app. **`papergrade-demo/` is deprecated (2026-10-10)**: the web app's `/ta/scan` and `/m/scan` replace it; the directory is kept only for token-algorithm parity (`app.js`) and provenance — do not serve or extend it.
 
 Live data lives in `data/grades.db` (SQLite, git-ignored). Current classes: `id=1 管理學 (2026-2)`, `id=2 線性代數 (2026-1)`.
 
@@ -66,7 +66,7 @@ scripts/import_la_grades.py       →  validates CSV against the session JSON, w
 | `scripts/` | One-shot operational scripts: roster/grade import, worksheet PDF, email sending, dedupe |
 | `tests/` | pytest suite (16 `test_*.py` files, 184 tests) |
 | `papergrade-web/` | Next.js 16 app: `app/`, `components/`, `lib/`, `tests/`, `db/migrations/`, `scripts/` |
-| `papergrade-demo/` | Zero-build browser scanner (`app.js`, `serve.py`, vendored `vendor/`) |
+| `papergrade-demo/` | **Deprecated** zero-build browser scanner (kept for token parity + provenance only; not served) |
 | `docs/` | Design/spec archive; `system-architecture.md`, `data-model.md`, `qr-paper-workflow.md`, `migration-from-grade-tui.md` are the references |
 | `migrations/` | Legacy `.sql` files kept for provenance only — **not** read by the runtime migrator |
 | `data/`, `output/` | Live DB + generated exports/previews (git-ignored, PII) |
@@ -166,7 +166,7 @@ Docker/Postgres: `papergrade-web/compose.yaml` (needs `PAPERGRADE_DB_PASSWORD`, 
 
 - **Python ≥ 3.10** (venv in `.venv/`, verified on 3.12). `uv` for env + installs (`uv venv`, `uv pip install -e ".[dev]"`); `requirements.txt` mirrors runtime deps only (`openpyxl`, `rich`, `rapidfuzz`).
 - **SQLite** is the Python system's only datastore; `sqlite3` stdlib, no ORM. `":memory:"` is a supported `DatabaseConnection` path for tests.
-- **Node ≥ 20.9 with npm** for `papergrade-web` (Next.js 16.2, React 19.2, TypeScript 5.9, vitest 4). `papergrade-demo` needs **no** Node/npm — vendored JS in `vendor/`, served by `python3 -m http.server 5173` or `python3 serve.py` (HTTPS for phone camera access).
+- **Node ≥ 20.9 with npm** for `papergrade-web` (Next.js 16.2, React 19.2, TypeScript 5.9, vitest 4). `papergrade-demo` is deprecated — it needs **no** Node/npm and is no longer served (its `serve.py`/`http.server` workflow is retired; use the web app).
 - `papergrade-web` is a **separate npm project**; never run npm from the repo root.
 - **CI: GitHub Actions** (`.github/workflows/ci.yml`), six jobs: `python` (pytest, hard), `python-lint` (ruff/black, **advisory** via `continue-on-error` until the dirty baseline is cleaned), `web` (typecheck + vitest + `next build`, Node 22, hard), `postgres-integration` (`db:migrate` + `db:verify` on a fresh `postgres:17` service), `token-parity` (`node --check papergrade-demo/app.js` + pinned-vector pytest), `ui-smoke` (Playwright, 22 route×identity checks on a production build with demo+ephemeral env, zero secrets). No pre-commit, no Makefile.
 - `black`/`ruff` are installed in `.venv` but the tree is **not** currently clean (`ruff check src tests scripts` → 147 findings; `black --check` → 26 files would reformat). Do not mass-reformat files you are editing; keep diffs surgical.

@@ -59,13 +59,13 @@ export function Header() {
                 key={item.href}
                 href={item.href}
                 aria-current={pathname === item.href ? "page" : undefined}
-                className="rounded-lg px-2.5 py-[7px] text-[13px] font-semibold whitespace-nowrap text-foreground/75 transition-colors hover:bg-card/70 hover:text-primary"
+                className="rounded-lg px-2.5 py-[7px] text-[13px] font-semibold whitespace-nowrap text-foreground/75 transition-colors hover:bg-card/70 hover:text-brand"
               >
                 {item.label}
               </Link>
             ))}
             {!role && session && (
-              <Link href="/login" className="rounded-lg px-2.5 py-[7px] text-[13px] font-semibold whitespace-nowrap text-foreground/75 transition-colors hover:bg-card/70 hover:text-primary">
+              <Link href="/login" className="rounded-lg px-2.5 py-[7px] text-[13px] font-semibold whitespace-nowrap text-foreground/75 transition-colors hover:bg-card/70 hover:text-brand">
                 登入
               </Link>
             )}

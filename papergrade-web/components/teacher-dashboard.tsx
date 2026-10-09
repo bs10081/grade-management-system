@@ -86,7 +86,7 @@ export function TeacherDashboard() {
         </button>
         <button type="button" onClick={() => setFilter("on_track")} className={`rounded-xl border bg-card p-5 text-left ${filter === "on_track" ? "border-primary shadow-[inset_0_0_0_1px_var(--color-primary)]" : "border-border"}`}>
           <span className="block text-[10px] text-muted-foreground">進度穩定</span>
-          <strong className="my-[9px] block font-heading text-[38px] text-primary">{data.summary.onTrack}</strong>
+          <strong className="my-[9px] block font-heading text-[38px] text-brand">{data.summary.onTrack}</strong>
           <small className="block text-[10px] text-muted-foreground">目前無明顯風險</small>
         </button>
       </section>

@@ -155,7 +155,7 @@ export function AcademicOperationsManager() {
         <div><p className="eyebrow">PUBLICATION GATE</p><h2 className="m-0 font-heading text-[32px] font-medium leading-none tracking-[-.025em]">評量公布狀態</h2></div>
         <span className="text-muted-foreground">preview checksum 防止確認後資料漂移</span>
       </div>
-      {publication && <form className="mb-[18px] grid grid-cols-2 gap-3.5 rounded-xl border border-primary/25 bg-accent/60 p-[18px] max-[1000px]:grid-cols-1" onSubmit={submitPublication}>
+      {publication && <form className="mb-[18px] grid grid-cols-2 gap-3.5 rounded-xl border border-brand/25 bg-accent/60 p-[18px] max-[1000px]:grid-cols-1" onSubmit={submitPublication}>
         <div><strong>{publication.publish ? "確認公布成績" : "確認撤回成績"}</strong><p className="my-1 font-heading text-lg">{publication.assessment.title} · {publication.assessment.preview.gradeCount}/{publication.assessment.preview.studentCount} 人已有成績列</p><small className="text-[11px] text-muted-foreground">publication v{publication.assessment.publicationVersion} · checksum {publication.assessment.preview.checksum.slice(0, 12)}…</small></div>
         <Field>
           <FieldLabel htmlFor="publication-reason">操作原因</FieldLabel>

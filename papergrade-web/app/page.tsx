@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { BrandButton } from "@/components/brand-button";
 
 const roles = [
   { href: "/student", n: "01", label: "學生端", title: "核對自己的成績", body: "登入後掃紙本 QR，只能讀取本人資料；輸入紙上分數即可比對一致性。", action: "進入學生端" },
@@ -23,13 +24,13 @@ export default function Home() {
         <div>
           <p className="eyebrow">PAPER → DATA → ACTION</p>
           <h1 className="mt-2.5 mb-6.5 font-heading text-[clamp(43px,5.3vw,70px)] font-medium leading-[1.08] tracking-[-.055em] max-[680px]:text-[42px]">
-            讓每一張紙本成績，<br /><em className="text-primary not-italic">安全地回到學生身上。</em>
+            讓每一張紙本成績，<br /><em className="text-brand not-italic">安全地回到學生身上。</em>
           </h1>
           <p className="mb-[30px] max-w-[650px] text-[17px] leading-[1.85] text-muted-foreground">
             PaperGrade 以學生專屬 opaque QR 串起紙本作業、助教登分與教師預警；保留紙筆教學的彈性，同時建立可稽核的資料鏈。
           </p>
           <div className="flex flex-wrap gap-2.5">
-            <Button size="lg" render={<Link href="/ta/scan" />}>體驗兩階段掃描</Button>
+            <BrandButton size="lg" render={<Link href="/ta/scan" />}>體驗兩階段掃描</BrandButton>
             <Button variant="outline" size="lg" render={<Link href="/teacher" />}>查看風險儀表板</Button>
           </div>
         </div>
@@ -72,11 +73,11 @@ export default function Home() {
             >
               <div className="flex items-center justify-between">
                 <span className="font-heading text-[#a6b0ab]">{role.n}</span>
-                <span className="w-fit rounded-sm bg-accent px-2 py-1 text-[10px] font-extrabold tracking-[.05em] text-primary uppercase">{role.label}</span>
+                <span className="w-fit rounded-sm bg-accent px-2 py-1 text-[10px] font-extrabold tracking-[.05em] text-brand uppercase">{role.label}</span>
               </div>
               <h3 className="mt-10 mb-2.5 font-heading text-[21px] font-medium min-[1080px]:mt-7">{role.title}</h3>
               <p className="text-[13px] text-muted-foreground">{role.body}</p>
-              <strong className="mt-auto text-xs text-primary">
+              <strong className="mt-auto text-xs text-brand">
                 {role.action} <span className="float-right text-base">↗</span>
               </strong>
             </Link>
@@ -85,18 +86,18 @@ export default function Home() {
       </section>
 
       {/* ---- 安全帶 ---- */}
-      <section className="bg-foreground text-background">
+      <section className="border-y border-border bg-secondary text-foreground">
         <div className="page-width grid py-[42px] min-[681px]:grid-cols-4 max-[680px]:grid-cols-1">
           {security.map((item, index) => (
             <div
               key={item.n}
-              className={`px-6 max-[680px]:border-b max-[680px]:border-white/12 max-[680px]:px-0 max-[680px]:py-5 ${
-                index === 0 ? "min-[681px]:pl-0" : "min-[681px]:border-l min-[681px]:border-white/12"
+              className={`px-6 max-[680px]:border-b max-[680px]:border-border max-[680px]:px-0 max-[680px]:py-5 ${
+                index === 0 ? "min-[681px]:pl-0" : "min-[681px]:border-l min-[681px]:border-border"
               } ${index === security.length - 1 ? "min-[681px]:border-r-0" : ""}`}
             >
-              <span className="font-heading text-xs text-[#68bf9e]">{item.n}</span>
+              <span className="font-heading text-xs text-brand">{item.n}</span>
               <strong className="my-[7px] block font-heading text-lg">{item.title}</strong>
-              <p className="m-0 text-[11px] text-[#aebcb6]">{item.body}</p>
+              <p className="m-0 text-[11px] text-muted-foreground">{item.body}</p>
             </div>
           ))}
         </div>

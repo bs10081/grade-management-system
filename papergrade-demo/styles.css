@@ -9,16 +9,16 @@
  *   - @media print A4 label sheet (Should-have #4)
  */
 :root {
-  --bg: #f6f4ee;          /* paper */
-  --card: #fffdf8;        /* surface */
-  --ink: #15231f;         /* foreground */
-  --muted: #63716b;       /* muted-foreground */
-  --line: #dfe3dc;        /* border */
-  --brand: #116149;       /* primary green */
+  --bg: #fafafa;          /* coss neutral-50 */
+  --card: #ffffff;
+  --ink: #262626;         /* neutral-800 */
+  --muted: #737373;       /* neutral-500 */
+  --line: #e5e5e5;        /* neutral-200 */
+  --brand: #116149;       /* 品牌綠 accent */
   --ok: #116149;          /* success */
   --warn: #ad6a13;        /* warning */
   --bad: #b43c35;         /* destructive */
-  --soft: #dff3e8;        /* accent mint */
+  --soft: #e6f4ec;        /* mint accent */
 }
 * { box-sizing: border-box; }
 body {
@@ -103,7 +103,7 @@ canvas { display: none; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; }
 th { color: var(--muted); font-weight: 700; }
-tbody tr:hover { background: #f1efe6; }
+tbody tr:hover { background: #f5f5f5; }
 .score-cell { font-weight: 700; }
 
 .demo-helpers { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }

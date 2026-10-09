@@ -9,7 +9,7 @@
 1. **TSX 只用 `components/ui/*` 元件 + Tailwind utilities**；不新增手寫元件 class。
 2. CSS 檔只放三樣東西：**tokens**（`app/globals.css`）、**版面 primitives**（`@utility` 與 `app/ui.css` 的殼層/掃描器/列印區塊）、**列印規則**。
 3. 所有顏色/圓角/字體一律經語義 token，不寫 hex（品牌裝飾例外，如首頁 hero 的示意圖形）。
-4. `papergrade-demo/styles.css` 的 `:root` 與 web tokens 保持同色（僅 tokens，元件不共用 — zero-build 限制）。
+4. ~~`papergrade-demo/styles.css`~~（已棄用 2026-10-10：demo 掃描站不再服務，僅保留 token 演算法對照）。
 
 ## Design tokens（`app/globals.css` `:root`）
 
