@@ -2,6 +2,30 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* ---- 版面 primitives（設計系統自訂 utilities） ---- */
+@utility page-width {
+  width: min(1180px, calc(100% - 40px));
+  margin-inline: auto;
+}
+@utility page-shell {
+  padding-block: 64px 90px;
+}
+@utility narrow-page {
+  max-width: 880px;
+  padding-block: 70px 100px;
+}
+@utility eyebrow {
+  margin: 0 0 8px;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.19em;
+}
+@utility serif-num {
+  font-family: var(--font-heading);
+  font-feature-settings: "tnum";
+}
+
 /* ---- PaperGrade 設計系統 tokens（coss ui / shadcn 語義 + 品牌色） ---- */
 :root {
   --background: #f6f4ee;            /* paper 暖紙底 */
@@ -212,9 +236,10 @@ body > footer {
 .privacy-copy { color: var(--muted-foreground); font-size: 10px; margin-bottom: 0; }
 .lookup-card > .button-row { margin-top: 22px; }
 
-input, select, textarea { width: 100%; border: 1px solid #cdd5cf; border-radius: 10px; background: #fff; color: var(--ink); padding: 11px 12px; outline: none; }
-input:focus, select:focus, textarea:focus { border-color: var(--green-2); box-shadow: 0 0 0 3px rgba(31,128,96,.11); }
-textarea { min-height: 75px; resize: vertical; }
+/* 過渡期元素樣式：只套用在尚未遷移的裸元素；coss 元件（data-slot）一律排除。 */
+:where(input, select, textarea):not([data-slot], [data-slot] *) { width: 100%; border: 1px solid #cdd5cf; border-radius: 10px; background: #fff; color: var(--ink); padding: 11px 12px; outline: none; }
+:where(input, select, textarea):not([data-slot], [data-slot] *):focus { border-color: var(--green-2); box-shadow: 0 0 0 3px rgba(31,128,96,.11); }
+:where(textarea):not([data-slot], [data-slot] *) { min-height: 75px; resize: vertical; }
 .notice { padding: 11px 14px; border-radius: 10px; font-size: 12px; }
 .notice.success { background: var(--mint); color: var(--green); }
 .notice.danger { background: #fae4e1; color: var(--danger); }
@@ -281,11 +306,11 @@ textarea { min-height: 75px; resize: vertical; }
 .risk-panel { margin-top: 16px; padding: 25px; }
 .panel-heading { margin-bottom: 20px; }
 .table-wrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; }
-th { color: var(--muted-foreground); font-size: 11px; text-align: left; letter-spacing: .08em; text-transform: uppercase; }
-th, td { padding: 13px 11px; border-bottom: 1px solid var(--line); }
-td { font-size: 12px; }
-td small { display: block; color: var(--muted-foreground); }
+:where(table):not([data-slot], [data-slot] *) { width: 100%; border-collapse: collapse; }
+:where(th):not([data-slot], [data-slot] *) { color: var(--muted-foreground); font-size: 11px; text-align: left; letter-spacing: .08em; text-transform: uppercase; }
+:where(th, td):not([data-slot], [data-slot] *) { padding: 13px 11px; border-bottom: 1px solid var(--line); }
+:where(td):not([data-slot], [data-slot] *) { font-size: 12px; }
+:where(td small):not([data-slot], [data-slot] *) { display: block; color: var(--muted-foreground); }
 .overall-score { font: 20px Georgia, serif; }
 .risk-pill { display: inline-flex; padding: 4px 8px; border-radius: 99px; font-size: 11px; font-weight: 800; }
 .risk-pill.critical, .missing-count { background: #f9e1de; color: var(--danger); }

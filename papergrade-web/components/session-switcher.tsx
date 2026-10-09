@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { apiFetch } from "@/lib/client-api";
+import { Button } from "@/components/ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type SessionData = {
   mode: "demo" | "oidc" | "local";
@@ -57,39 +59,52 @@ export function SessionSwitcher() {
   const mode = data?.mode;
   const loginUrl = data?.loginUrl;
   const logoutUrl = data?.logoutUrl;
+  const demoItems: { label: string; value: string | null }[] = [
+    { label: "選擇 Demo 身分", value: null },
+    ...(data?.options ?? []).map((option) => ({
+      label: `${roleNames[option.role]}｜${option.displayName}`,
+      value: option.sessionId,
+    })),
+  ];
 
   return (
-    <div className="session-switcher">
-      <span className="session-label">
-        <span className={`status-dot ${signedIn ? "online" : ""}`} />
+    <div className="flex items-center gap-2.5 border-l border-border pl-4 max-[680px]:border-0 max-[680px]:pl-0">
+      <span className="flex items-center gap-[7px] text-[11px] whitespace-nowrap text-muted-foreground max-[1000px]:hidden">
+        <span
+          className={`size-[7px] rounded-full ${
+            signedIn ? "bg-[#2a9a70] shadow-[0_0_0_3px_rgba(42,154,112,.15)]" : "bg-[#b7bdb9] shadow-[0_0_0_3px_rgba(170,180,173,.15)]"
+          }`}
+        />
         {data?.current ? `${data.current.displayName} · ${roleNames[data.current.role]}` : "尚未登入"}
       </span>
       {data?.mode === "demo" && (
-        <label>
-          <span className="sr-only">切換 Demo 身分</span>
-          <select
-            aria-label="切換 Demo 身分"
-            disabled={busy}
-            value={data.options.find((option) => option.displayName === data.current?.displayName)?.sessionId ?? ""}
-            onChange={(event) => switchSession(event.target.value || null)}
-          >
-            <option value="">選擇 Demo 身分</option>
-            {data.options.map((option) => (
-              <option key={option.sessionId} value={option.sessionId}>
-                {roleNames[option.role]}｜{option.displayName}
-              </option>
+        <Select
+          aria-label="切換 Demo 身分"
+          disabled={busy}
+          items={demoItems}
+          value={data.options.find((option) => option.displayName === data.current?.displayName)?.sessionId ?? null}
+          onValueChange={(value) => switchSession(value ?? null)}
+        >
+          <SelectTrigger size="sm" className="max-w-[170px]">
+            <SelectValue placeholder="選擇 Demo 身分" />
+          </SelectTrigger>
+          <SelectPopup>
+            {demoItems.map((item) => (
+              <SelectItem key={item.value ?? "__none"} value={item.value}>
+                {item.label}
+              </SelectItem>
             ))}
-          </select>
-        </label>
+          </SelectPopup>
+        </Select>
       )}
       {mode && mode !== "demo" && !signedIn && loginUrl && (
-        <a className="button secondary" href={`${loginUrl}?returnTo=${encodeURIComponent(pathname)}`}>
+        <Button variant="outline" size="sm" render={<a href={`${loginUrl}?returnTo=${encodeURIComponent(pathname)}`} />}>
           {mode === "oidc" ? "學校帳號登入" : "登入"}
-        </a>
+        </Button>
       )}
       {mode && mode !== "demo" && signedIn && logoutUrl && (
         <form action={logoutUrl} method="post">
-          <button className="button ghost" type="submit">登出</button>
+          <Button variant="ghost" size="sm" type="submit">登出</Button>
         </form>
       )}
     </div>

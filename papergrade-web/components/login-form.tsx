@@ -2,6 +2,10 @@
 
 import { useState, type FormEvent } from "react";
 import { apiFetch } from "@/lib/client-api";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 
 /**
  * 登入表單：只送帳號與密碼，成功後由伺服器決定導向位置。
@@ -33,40 +37,48 @@ export function LoginForm({ returnTo }: { returnTo: string }) {
   }
 
   return (
-    <form className="panel login-form" onSubmit={submit}>
+    <form className="grid content-center gap-3 rounded-xl border border-border bg-card p-7 shadow-sm" onSubmit={submit}>
       <p className="eyebrow">ACCOUNT</p>
-      <label htmlFor="identifier">帳號／學號</label>
-      <input
-        id="identifier"
-        name="identifier"
-        value={identifier}
-        onChange={(event) => setIdentifier(event.target.value)}
-        autoComplete="username"
-        inputMode="text"
-        maxLength={64}
-        required
-        disabled={busy}
-      />
-      <label htmlFor="password">密碼</label>
-      <input
-        id="password"
-        name="password"
-        type="password"
-        value={password}
-        onChange={(event) => setPassword(event.target.value)}
-        autoComplete="current-password"
-        maxLength={128}
-        required
-        disabled={busy}
-      />
-      {error ? <p className="notice danger" role="alert">{error}</p> : null}
-      <button className="button primary full" type="submit" disabled={busy}>
+      <Field>
+        <FieldLabel htmlFor="identifier">帳號／學號</FieldLabel>
+        <Input
+          id="identifier"
+          name="identifier"
+          value={identifier}
+          onChange={(event) => setIdentifier(event.target.value)}
+          autoComplete="username"
+          inputMode="text"
+          maxLength={64}
+          required
+          disabled={busy}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="password">密碼</FieldLabel>
+        <Input
+          id="password"
+          name="password"
+          type="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete="current-password"
+          maxLength={128}
+          required
+          disabled={busy}
+        />
+      </Field>
+      {error ? (
+        <Alert variant="error" role="alert">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      <Button loading={busy} size="lg" type="submit" className="w-full">
         {busy ? "登入中…" : "登入"}
-      </button>
-      <p className="privacy-copy">
+      </Button>
+      <FieldDescription className="leading-[1.7]">
         密碼以 scrypt 加鹽雜湊後儲存；登入 session 為伺服器端 opaque token，
         有效期間由 `PAPERGRADE_SESSION_HOURS` 決定。忘記密碼請向課程管理人員重設。
-      </p>
+      </FieldDescription>
     </form>
   );
 }

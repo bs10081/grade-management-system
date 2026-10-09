@@ -43,21 +43,31 @@ export function Header() {
   const items = NAV.filter((item) => (role ? item.roles.includes(role) : false));
 
   return (
-    <header className="site-header">
-      <div className="header-inner">
-        <Link href="/" className="brand" aria-label="PaperGrade 首頁">
-          <span className="brand-mark">PG</span>
-          <span><strong>PaperGrade</strong><small>紙本成績協作平台</small></span>
+    <header className="sticky top-0 z-50 border-b border-border/80 bg-background/90 backdrop-blur-xl">
+      <div className="mx-auto flex min-h-[76px] w-full max-w-[1280px] flex-wrap items-center gap-x-7 gap-y-2 px-6 py-2.5 max-[1000px]:gap-x-[18px]">
+        <Link href="/" className="mr-auto flex items-center gap-2.5" aria-label="PaperGrade 首頁">
+          <span className="grid size-9 place-items-center rounded-[11px] bg-foreground text-[11px] font-black tracking-[-.04em] text-background [transform:rotate(-4deg)]">PG</span>
+          <span className="flex flex-col leading-tight">
+            <strong className="font-heading text-lg">PaperGrade</strong>
+            <small className="text-[11px] tracking-[.08em] text-muted-foreground max-[680px]:hidden">紙本成績協作平台</small>
+          </span>
         </Link>
         {inShell ? null : (
-          <nav aria-label="主要導覽">
+          <nav aria-label="主要導覽" className="flex max-w-full gap-1.5 overflow-x-auto max-[1000px]:w-full max-[1000px]:order-3 max-[1000px]:pt-[3px]">
             {items.map((item) => (
-              <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}>
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={pathname === item.href ? "page" : undefined}
+                className="rounded-lg px-2.5 py-[7px] text-[13px] font-semibold whitespace-nowrap text-foreground/75 transition-colors hover:bg-card/70 hover:text-primary"
+              >
                 {item.label}
               </Link>
             ))}
             {!role && session && (
-              <Link href="/login">登入</Link>
+              <Link href="/login" className="rounded-lg px-2.5 py-[7px] text-[13px] font-semibold whitespace-nowrap text-foreground/75 transition-colors hover:bg-card/70 hover:text-primary">
+                登入
+              </Link>
             )}
           </nav>
         )}
