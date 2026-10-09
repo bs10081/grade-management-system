@@ -144,6 +144,7 @@ Docker/Postgres: `papergrade-web/compose.yaml` (needs `PAPERGRADE_DB_PASSWORD`, 
 - **Redirects and cookies are request-derived, never `PAPERGRADE_BASE_URL`-derived.** Use `requestOrigin(request)` + `cookieSecure(origin)` from `lib/auth/config.ts` for any in-app redirect or session cookie; `PAPERGRADE_BASE_URL` is only for OIDC `redirect_uri` and printed QR URLs. `Host` is client-controlled, so every request must pass `isHostAllowed` (`PAPERGRADE_ALLOWED_HOSTS`, default loopback-only) → 400 `INVALID_HOST`. CSRF rule for auth POSTs: if an `Origin` header is present it MUST equal the request's own origin.
 - Client-side QR payload stripping is `lib/scan-token.ts` (`extractScannedToken`) — never import `lib/domain/token` in client components (top-level `node:crypto`).
 - SQL schema changes go in `papergrade-web/db/migrations/NNNN_*.sql`, applied by `npm run db:migrate`.
+- **Design system: coss ui + Tailwind v4.** All UI uses `components/ui/*` primitives + Tailwind utilities with semantic tokens (`bg-card`, `text-muted-foreground`, `Badge variant=success|warning|error`, `Field`/`Input`/`Select` forms); never add hand-written component classes. Tokens live in `app/globals.css `:root`; layout primitives (`page-width`/`eyebrow` `@utility`, `ui-*` shell/scanner/print classes in `app/ui.css`) are the only CSS classes allowed. Serif display numerals/headings: `font-heading`. Breakpoints: `max-[1000px]:` / `max-[680px]:`. Full rules: `docs/design-system.md` + `docs/design-system-conventions.md`.
 
 ## Important Files
 
@@ -167,7 +168,7 @@ Docker/Postgres: `papergrade-web/compose.yaml` (needs `PAPERGRADE_DB_PASSWORD`, 
 - **SQLite** is the Python system's only datastore; `sqlite3` stdlib, no ORM. `":memory:"` is a supported `DatabaseConnection` path for tests.
 - **Node ≥ 20.9 with npm** for `papergrade-web` (Next.js 16.2, React 19.2, TypeScript 5.9, vitest 4). `papergrade-demo` needs **no** Node/npm — vendored JS in `vendor/`, served by `python3 -m http.server 5173` or `python3 serve.py` (HTTPS for phone camera access).
 - `papergrade-web` is a **separate npm project**; never run npm from the repo root.
-- No CI, no pre-commit, no Makefile. Verification is manual: run pytest, vitest, `tsc --noEmit`.
+- **CI: GitHub Actions** (`.github/workflows/ci.yml`), six jobs: `python` (pytest, hard), `python-lint` (ruff/black, **advisory** via `continue-on-error` until the dirty baseline is cleaned), `web` (typecheck + vitest + `next build`, Node 22, hard), `postgres-integration` (`db:migrate` + `db:verify` on a fresh `postgres:17` service), `token-parity` (`node --check papergrade-demo/app.js` + pinned-vector pytest), `ui-smoke` (Playwright, 22 route×identity checks on a production build with demo+ephemeral env, zero secrets). No pre-commit, no Makefile.
 - `black`/`ruff` are installed in `.venv` but the tree is **not** currently clean (`ruff check src tests scripts` → 147 findings; `black --check` → 26 files would reformat). Do not mass-reformat files you are editing; keep diffs surgical.
 
 ## Testing & QA
@@ -178,8 +179,9 @@ Docker/Postgres: `papergrade-web/compose.yaml` (needs `PAPERGRADE_DB_PASSWORD`, 
 - **DB fixture pattern**: build a `DatabaseConnection` on `tempfile.NamedTemporaryFile(suffix=".db")` (see `temp_db` in `tests/test_console.py:12`) or on `":memory:"` (`tests/test_attendance.py:16`), call `initialize_schema()`, seed `users`/`classes`/`students`/`class_students`, then `db.close()` + unlink.
 - **Console tests never touch the real DB**: patch the singleton — `with patch('grade_tui.console.get_db', return_value=temp_db)` (and `patch('grade_tui.console.close_db')` when exercising `main()`).
 - CLI smoke tests are hermetic: copy `src/` into `tmp_path`, build a fresh DB, drive the console through a piped `input` script (`tests/test_cli_smoke.py`, `tests/test_console_cli_smoke.py`).
-- **Web: vitest** (`vitest.config.ts`, `environment: "node"`, `clearMocks: true`), tests in `papergrade-web/tests/*.test.ts`. Run `npm test`; `npm run test:watch` for watch mode. Postgres-backed tests use `@electric-sql/pglite`.
-- Baseline as of 2026-10-05: `python -m pytest -q --no-cov` → **184 passed**; `npm test` → **60 passed / 14 files**; `npm run typecheck` → clean.
+- **Web: vitest** (`vitest.config.ts`, `environment: "node"`, `clearMocks: true`, excludes `e2e/`), tests in `papergrade-web/tests/*.test.ts`. Run `npm test`; `npm run test:watch` for watch mode. Postgres-backed tests use `@electric-sql/pglite`.
+- **UI smoke: Playwright** (`papergrade-web/e2e/ui-smoke.spec.ts`, `playwright.config.ts`): `npm run test:e2e` builds + starts the app (port 3100, `PAPERGRADE_AUTH_MODE=demo` + `PAPERGRADE_ALLOW_DEMO_AUTH=1` + `PAPERGRADE_ALLOW_EPHEMERAL=1`) and asserts every route × demo identity returns <400 with no console errors. Visual drift is NOT covered — use `node papergrade-web/scripts/ui-baseline.mjs --out ../output/ui-<tag>` (git-ignored `output/`) and diff screenshots by hand.
+- Baseline as of 2026-10-09: `python -m pytest -q --no-cov` → **184 passed**; `npm test` → **107 passed / 18 files**; `npm run typecheck` → clean; `npm run test:e2e` → **22 passed**.
 - Tests must not read `data/grades.db` — it holds real student PII. Build fixtures instead.
 
 ## Do Not Touch
@@ -187,6 +189,6 @@ Docker/Postgres: `papergrade-web/compose.yaml` (needs `PAPERGRADE_DB_PASSWORD`, 
 - `data/grades.db*` (real student data + timestamped backups), `output/` (exports, email previews, sent log), `.env` (SMTP credentials), `papergrade-demo/*_LA_*.pdf`, `papergrade-demo/papergrade-session_*.json`, `papergrade-demo/*學習單*.pdf` — all git-ignored PII/secrets.
 - `htmlcov/`, `.coverage`, `.pytest_cache/`, `papergrade-web/.next/`, `tsconfig.tsbuildinfo`, `uv.lock`, `*.egg-info/` — generated.
 - `migrations/*.sql` — historical provenance; the runtime migrator does not read them.
-- `papergrade-web/lib/` is ignored by the root `.gitignore` rule `lib/` (intended for Python build dirs), so 28 core source files there are untracked. Never `git clean` that path, and expect `git status` to hide changes there.
+- `papergrade-web/lib/` was previously hidden by the root `.gitignore` rule `lib/`; the negation `!papergrade-web/lib/` now tracks it (34 files). Normal git rules apply.
 - `src/grade_tui/app.py` no longer exists; `python -m grade_tui.app` exits 1. `CONSOLE_README.md` and `scripts/test_features.py` still reference it as a legacy shim — treat those references as stale, not as a supported entrypoint.
 
