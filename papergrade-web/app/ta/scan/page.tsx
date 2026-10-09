@@ -15,14 +15,14 @@ export default async function ScanPage() {
       title="助教快速登分"
       description="鍵盤 wedge 模式支援一般 USB／藍牙掃描槍。第一掃定位紙本，第二掃寫入分數。"
     >
-      <div className="page-width" style={{ display: "grid", gap: 16, alignContent: "start" }}>
+      <div className="page-width grid content-start gap-4">
         <TaScanner />
         <div className="ui-acc">
           <details>
             <summary>說明與測試資料</summary>
             <div className="ui-acc-body">
-              <p className="muted" style={{ margin: 0 }}>掃描槍請設定 Enter suffix；也可直接在輸入框鍵入 token 或完整網址。分數條碼格式固定為 <code className="mono">PGSCORE:分數</code>。</p>
-              <p className="muted" style={{ margin: 0 }}>未登分紙本 token 與 1–10 分 A4 Code128 表列在右側掃描說明中；列印後即可逐張對照。</p>
+              <p className="m-0 text-muted-foreground">掃描槍請設定 Enter suffix；也可直接在輸入框鍵入 token 或完整網址。分數條碼格式固定為 <code className="font-mono">PGSCORE:分數</code>。</p>
+              <p className="m-0 text-muted-foreground">未登分紙本 token 與 1–10 分 A4 Code128 表列在右側掃描說明中；列印後即可逐張對照。</p>
             </div>
           </details>
         </div>

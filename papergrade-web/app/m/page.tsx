@@ -4,6 +4,10 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/client-api";
 import { saveMobileContext } from "@/components/mobile-settings";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 
 type Course = { id: string; name: string; term: string; role: string };
 
@@ -75,16 +79,23 @@ export default function MobileEntryPage() {
   }
 
   return (
-    <div className="ui-pick" style={{ padding: "4px 2px" }}>
+    <div className="ui-pick px-0.5 py-1">
       <p className="eyebrow">TA · 手機登分</p>
-      <h1 style={{ margin: "0 0 6px", fontFamily: 'Georgia, "Noto Serif TC", serif', fontSize: "var(--ui-h1)" }}>選擇這場評量</h1>
-      <p className="muted" style={{ margin: "0 0 14px", fontSize: "var(--ui-meta)" }}>
+      <h1 className="mb-1.5 font-heading text-[var(--ui-h1)]">選擇這場評量</h1>
+      <p className="mb-3.5 text-[var(--ui-meta)] text-muted-foreground">
         載入後掃描器只接受該場 token（locked mode）；成績存在該評量自己的命名空間。
       </p>
 
-      {error ? <div className="notice danger">✗ {error}</div> : null}
+      {error ? (
+        <Alert variant="error">
+          <AlertDescription>✗ {error}</AlertDescription>
+        </Alert>
+      ) : null}
       {!options && !error ? (
-        <div className="skeleton-grid" aria-label="載入中"><span /><span /></div>
+        <div className="grid grid-cols-[1fr_2fr] gap-[18px]" aria-label="載入中">
+          <Skeleton className="h-[280px] rounded-xl" />
+          <Skeleton className="h-[280px] rounded-xl" />
+        </div>
       ) : (
         options?.map((option) => (
           <button
@@ -97,7 +108,7 @@ export default function MobileEntryPage() {
               router.push(`/m/scan?assessmentId=${encodeURIComponent(option.id)}&courseId=${encodeURIComponent(option.courseId)}`);
             }}
           >
-            <span style={{ display: "grid", gap: 2, minWidth: 0 }}>
+            <span className="grid min-w-0 gap-0.5">
               <b>{option.courseName} {option.title}</b>
               <small>
                 {option.courseTerm}・{option.category}・滿分 {option.maxScore}
@@ -113,28 +124,27 @@ export default function MobileEntryPage() {
         <details>
           <summary>用別的方式帶入</summary>
           <form className="ui-acc-body" onSubmit={onTokenForm}>
-            <p className="muted" style={{ margin: 0, fontSize: "var(--ui-meta)" }}>
+            <p className="m-0 text-[var(--ui-meta)] text-muted-foreground">
               直接輸入紙本短碼（7–16 字元，可含中線），跳過選評量；掃描器會自己定位到該場。
             </p>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <input
-                className="mono"
+            <div className="flex items-center gap-2">
+              <Input
+                className="flex-1 font-mono"
                 value={tokenInput}
                 onChange={(event) => setTokenInput(event.target.value)}
                 placeholder="例：Q5X-9CV-2JRLW"
                 autoCapitalize="characters"
                 autoCorrect="off"
-                style={{ flex: 1, minWidth: 0, padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "var(--ui-r-s)", font: "inherit" }}
               />
-              <button type="submit" className="button secondary">帶入</button>
+              <Button variant="outline" type="submit">帶入</Button>
             </div>
           </form>
         </details>
       </div>
 
-      <div className="notice neutral">
-        ⚠ 鎖定模式：進入掃描頁後，非本評量的 token 會被拒絕並提示「非本評量」；要換場請回到這裡重選。
-      </div>
+      <Alert>
+        <AlertDescription>⚠ 鎖定模式：進入掃描頁後，非本評量的 token 會被拒絕並提示「非本評量」；要換場請回到這裡重選。</AlertDescription>
+      </Alert>
     </div>
   );
 }

@@ -3,6 +3,11 @@
 import { FormEvent, useState } from "react";
 import { apiFetch } from "@/lib/client-api";
 import type { PaperView } from "./student-portal";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 type LifecycleResult = {
   paper: {
@@ -59,38 +64,38 @@ export function PaperLifecycleManager() {
   }
 
   return (
-    <div className="template-layout">
-      <section className="panel template-form">
-        <h2>掃描或輸入紙本 QR</h2>
-        <form onSubmit={resolve}>
-          <label>紙本 token 或完整網址<input value={token} onChange={(event) => setToken(event.target.value)} required /></label>
-          <button className="button primary full" disabled={busy}>{busy ? "處理中" : "安全查詢"}</button>
+    <div className="grid grid-cols-[1.25fr_.75fr] items-start gap-4 max-[1000px]:grid-cols-1">
+      <section className="sticky top-[100px] rounded-xl border border-border bg-card p-6 max-[1000px]:static">
+        <h2 className="m-0 mb-3 font-heading text-[26px] font-medium">掃描或輸入紙本 QR</h2>
+        <form className="grid gap-3" onSubmit={resolve}>
+          <Field><FieldLabel htmlFor="paper-token">紙本 token 或完整網址</FieldLabel><Input id="paper-token" value={token} onChange={(event) => setToken(event.target.value)} required /></Field>
+          <Button type="submit" className="w-full" disabled={busy}>{busy ? "處理中" : "安全查詢"}</Button>
         </form>
-        {message && <p className="notice neutral">{message}</p>}
+        {message && <Alert className="mt-3"><AlertDescription>{message}</AlertDescription></Alert>}
       </section>
-      <section className="panel template-form">
-        <h2>生命週期操作</h2>
-        {!paper && !replacement && <p className="muted">先查詢一份 active 紙本；只有授課老師可作廢或補印。</p>}
+      <section className="sticky top-[100px] rounded-xl border border-border bg-card p-6 max-[1000px]:static">
+        <h2 className="m-0 mb-3 font-heading text-[26px] font-medium">生命週期操作</h2>
+        {!paper && !replacement && <p className="text-muted-foreground">先查詢一份 active 紙本；只有授課老師可作廢或補印。</p>}
         {paper && <>
-          <div className="scan-context">
-            <div><span>學生</span><strong>{paper.student.displayName}</strong><small>{paper.student.studentId}</small></div>
-            <div><span>評量</span><strong>{paper.assessment.title}</strong><small>{paper.course.name}</small></div>
-            <div><span>版本</span><strong>v{paper.paperVersion}</strong><small>{paper.token.slice(-4)}</small></div>
+          <div className="grid grid-cols-3 gap-px overflow-hidden rounded-xl bg-[#30433b] max-[680px]:grid-cols-1">
+            <div className="flex flex-col bg-[#22342d] p-[15px]"><span className="text-[11px] text-[#91a39b]">學生</span><strong className="my-1">{paper.student.displayName}</strong><small className="text-[11px] text-[#91a39b]">{paper.student.studentId}</small></div>
+            <div className="flex flex-col bg-[#22342d] p-[15px]"><span className="text-[11px] text-[#91a39b]">評量</span><strong className="my-1">{paper.assessment.title}</strong><small className="text-[11px] text-[#91a39b]">{paper.course.name}</small></div>
+            <div className="flex flex-col bg-[#22342d] p-[15px]"><span className="text-[11px] text-[#91a39b]">版本</span><strong className="my-1">v{paper.paperVersion}</strong><small className="text-[11px] text-[#91a39b]">{paper.token.slice(-4)}</small></div>
           </div>
-          <label>原因<textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={240} placeholder="例如：學生遺失原卷，核准補印" /></label>
-          <div className="button-row">
-            <button className="button primary" onClick={() => setPendingAction("reissue")} disabled={busy}>補印新 QR</button>
-            <button className="button danger" onClick={() => setPendingAction("revoke")} disabled={busy}>永久作廢</button>
+          <Field className="mt-[18px]"><FieldLabel htmlFor="lifecycle-reason">原因</FieldLabel><Textarea id="lifecycle-reason" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={240} placeholder="例如：學生遺失原卷，核准補印" /></Field>
+          <div className="mt-3 flex flex-wrap gap-2.5">
+            <Button onClick={() => setPendingAction("reissue")} disabled={busy}>補印新 QR</Button>
+            <Button variant="destructive" onClick={() => setPendingAction("revoke")} disabled={busy}>永久作廢</Button>
           </div>
-          {pendingAction && <div className="overwrite-dialog" role="alertdialog" aria-label="確認紙本生命週期操作">
+          {pendingAction && <div role="alertdialog" aria-label="確認紙本生命週期操作" className="mt-4 rounded-xl border border-warning/40 bg-warning/8 p-[19px]">
             <strong>{pendingAction === "reissue" ? "確認補印並使舊 QR 失效？" : "確認永久作廢這份 QR？"}</strong>
-            <p>此操作會立即寫入 audit，且舊 token 不可恢復。</p>
-            <div className="button-row"><button className={`button ${pendingAction === "revoke" ? "danger" : "primary"}`} onClick={() => mutate(pendingAction)} disabled={busy}>明確確認{pendingAction === "reissue" ? "補印" : "作廢"}</button><button className="button ghost" onClick={() => setPendingAction(null)} disabled={busy}>取消</button></div>
+            <p className="text-muted-foreground">此操作會立即寫入 audit，且舊 token 不可恢復。</p>
+            <div className="mt-3 flex flex-wrap gap-2.5"><Button variant={pendingAction === "revoke" ? "destructive" : "default"} onClick={() => mutate(pendingAction)} disabled={busy}>明確確認{pendingAction === "reissue" ? "補印" : "作廢"}</Button><Button variant="ghost" onClick={() => setPendingAction(null)} disabled={busy}>取消</Button></div>
           </div>}
         </>}
-        {replacement?.token && <div className="replacement-paper">
-          <img src={`/api/barcodes/qr?token=${encodeURIComponent(replacement.token)}`} alt="補印紙本的新 QR Code" referrerPolicy="no-referrer" />
-          <div><span>新紙本 v{replacement.version}</span><code>{replacement.token}</code><small>此 token 只應出現在受控列印流程。</small></div>
+        {replacement?.token && <div className="mt-4 grid grid-cols-[150px_1fr] items-center gap-[18px] rounded-xl border border-border bg-white p-[18px] max-[680px]:grid-cols-1">
+          <img className="size-[150px] object-contain [image-rendering:crisp-edges]" src={`/api/barcodes/qr?token=${encodeURIComponent(replacement.token)}`} alt="補印紙本的新 QR Code" referrerPolicy="no-referrer" />
+          <div className="grid min-w-0 gap-2"><span>新紙本 v{replacement.version}</span><code className="break-all text-[15px]">{replacement.token}</code><small className="text-muted-foreground">此 token 只應出現在受控列印流程。</small></div>
         </div>}
       </section>
     </div>

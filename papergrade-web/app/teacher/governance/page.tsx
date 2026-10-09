@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { GradeGovernanceManager } from "@/components/grade-governance-manager";
 import { ConsoleShell } from "@/components/console-shell";
+import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "成績治理與改分審核（老師）" };
 
@@ -19,9 +20,9 @@ export default function GradeGovernancePage() {
           <details>
             <summary>相關動作</summary>
             <div className="ui-acc-body">
-              <div className="button-row">
-                <Link href="/audit" className="button ghost">稽核紀錄</Link>
-                <Link href="/teacher/gradebook" className="button ghost">成績簿權重</Link>
+              <div className="flex flex-wrap gap-2.5">
+                <Button variant="ghost" size="sm" render={<Link href="/audit" />}>稽核紀錄</Button>
+                <Button variant="ghost" size="sm" render={<Link href="/teacher/gradebook" />}>成績簿權重</Button>
               </div>
             </div>
           </details>

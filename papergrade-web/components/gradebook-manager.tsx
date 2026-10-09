@@ -2,6 +2,14 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { apiFetch, type ApiFailure } from "@/lib/client-api";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "./empty-state";
 import { useCurrentRole } from "@/lib/client-session";
 
@@ -124,31 +132,42 @@ export function GradebookManager() {
   }
 
   if (error && courses.length === 0) return <EmptyState title="無法載入成績簿設定" message={error} />;
-  if (!configuration) return <div className="dashboard-loading"><span /><span /><span /></div>;
+  if (!configuration) return <div className="grid grid-cols-3 gap-3.5"><Skeleton className="h-[150px] rounded-xl" /><Skeleton className="h-[150px] rounded-xl" /><Skeleton className="h-[150px] rounded-xl" /></div>;
 
-  return <div className="gradebook-layout">
-    <section className="panel gradebook-weights">
-      <div className="panel-heading"><div><p className="eyebrow">CATEGORY FORMULA</p><h2>分類權重</h2></div><span className={`risk-pill ${configuration.course.isLocked ? "critical" : "on_track"}`}>{configuration.course.isLocked ? "課程已鎖定" : isTeacher ? "可變更" : "僅供檢視"}</span></div>
-      <label className="course-select">課程<select value={courseId} onChange={(event) => setCourseId(event.target.value)} disabled={busy}>{courses.map((course) => <option key={course.id} value={course.id}>{course.name} · {course.term}</option>)}</select></label>
-      <form onSubmit={save}>
-        <div className="weight-grid">{configuration.weights.map((item) => <label key={item.category}><span>{item.label}<small>v{item.version}</small></span><input type="number" min="0" max="100" step="0.1" value={draft[item.category] ?? "0"} onChange={(event) => setDraft({ ...draft, [item.category]: event.target.value })} disabled={busy || configuration.course.isLocked || !isTeacher} /></label>)}</div>
-        <div className="weight-total"><span>設定權重合計</span><strong>{configuration.configuredWeightTotal}</strong><small>{configuration.normalizationRule}</small></div>
+  const courseItems = courses.map((course) => ({ label: `${course.name} · ${course.term}`, value: course.id }));
+
+  return <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(280px,.75fr)] items-start gap-4 max-[1000px]:grid-cols-1">
+    <section className="rounded-xl border border-border bg-card p-6">
+      <div className="mb-5 flex items-end justify-between gap-[30px]"><div><p className="eyebrow">CATEGORY FORMULA</p><h2 className="m-0 font-heading text-[32px] font-medium tracking-[-.025em]">分類權重</h2></div><Badge variant={configuration.course.isLocked ? "error" : "success"} size="sm">{configuration.course.isLocked ? "課程已鎖定" : isTeacher ? "可變更" : "僅供檢視"}</Badge></div>
+      <Field className="mt-[18px] gap-1.5">
+        <FieldLabel className="text-[10px] font-bold text-muted-foreground">課程</FieldLabel>
+        <Select aria-label="課程" disabled={busy} items={courseItems} value={courseId} onValueChange={(value) => setCourseId(value ?? "")}>
+          <SelectTrigger size="sm" className="w-auto min-w-[220px]"><SelectValue /></SelectTrigger>
+          <SelectPopup>{courseItems.map((course) => <SelectItem key={course.value} value={course.value}>{course.label}</SelectItem>)}</SelectPopup>
+        </Select>
+      </Field>
+      <form onSubmit={save} className="mt-5 grid gap-4">
+        <div className="grid grid-cols-3 gap-2.5 max-[680px]:grid-cols-2">{configuration.weights.map((item) => <Field key={item.category} className="gap-1.5 rounded-xl border border-border bg-accent p-3"><FieldLabel htmlFor={`weight-${item.category}`} className="flex w-full justify-between text-[10px] font-bold text-muted-foreground">{item.label}<small className="font-normal">{`v${item.version}`}</small></FieldLabel><Input id={`weight-${item.category}`} type="number" min="0" max="100" step="0.1" value={draft[item.category] ?? "0"} onChange={(event) => setDraft({ ...draft, [item.category]: event.target.value })} disabled={busy || configuration.course.isLocked || !isTeacher} /></Field>)}</div>
+        <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 rounded-xl bg-foreground p-4 text-background"><span>設定權重合計</span><strong className="row-span-2 font-heading text-[34px] leading-none">{configuration.configuredWeightTotal}</strong><small className="text-background/70">{configuration.normalizationRule}</small></div>
         {isTeacher && <>
-          <label>變更原因<textarea value={reason} onChange={(event) => setReason(event.target.value)} minLength={3} maxLength={240} required placeholder="例如：依本學期課程大綱調整分類占比" disabled={busy || configuration.course.isLocked} /></label>
-          <button className="button primary" disabled={busy || configuration.course.isLocked}>{busy ? "處理中" : "儲存全部權重"}</button>
+          <Field className="gap-1.5">
+            <FieldLabel htmlFor="weight-reason" className="text-[10px] font-bold text-muted-foreground">變更原因</FieldLabel>
+            <Textarea id="weight-reason" value={reason} onChange={(event) => setReason(event.target.value)} minLength={3} maxLength={240} required placeholder="例如：依本學期課程大綱調整分類占比" disabled={busy || configuration.course.isLocked} />
+          </Field>
+          <Button type="submit" loading={busy} disabled={busy || configuration.course.isLocked}>{busy ? "處理中" : "儲存全部權重"}</Button>
         </>}
-        {!isTeacher && <p className="notice neutral">分類權重由老師設定；助教可檢視並使用同一套公式匯出。</p>}
+        {!isTeacher && <Alert variant="default"><AlertDescription>分類權重由老師設定；助教可檢視並使用同一套公式匯出。</AlertDescription></Alert>}
       </form>
     </section>
 
-    <section className="panel gradebook-export">
-      <div className="panel-heading"><div><p className="eyebrow">AUDITABLE EXPORT</p><h2>教師成績匯出</h2></div></div>
-      <p>匯出內容包含六個分類分數、目前總成績、實際採計權重分母、缺漏、請假免計與原始考試低分旗標。</p>
-      <ul><li>UTF-8 BOM CSV，可直接以 Excel 開啟</li><li>避免試算表公式注入</li><li>每次匯出保存 SHA-256、權重版本與成績版本快照</li></ul>
-      <button type="button" className="button secondary" onClick={downloadExport} disabled={busy}>建立並下載 CSV</button>
-      {lastExport && <div className="export-proof"><span>Export ID</span><code>{lastExport.id}</code><span>SHA-256</span><code>{lastExport.checksum}</code></div>}
-      {message && <p className="notice success">{message}</p>}
-      {error && <p className="notice danger">{error}</p>}
+    <section className="sticky top-[100px] rounded-xl border border-border bg-card p-6 max-[1000px]:static">
+      <div className="mb-5 flex items-end justify-between gap-[30px]"><div><p className="eyebrow">AUDITABLE EXPORT</p><h2 className="m-0 font-heading text-[32px] font-medium tracking-[-.025em]">教師成績匯出</h2></div></div>
+      <p className="text-[11px] text-muted-foreground">匯出內容包含六個分類分數、目前總成績、實際採計權重分母、缺漏、請假免計與原始考試低分旗標。</p>
+      <ul className="mb-[22px] pl-[18px] text-[11px] text-muted-foreground"><li>UTF-8 BOM CSV，可直接以 Excel 開啟</li><li>避免試算表公式注入</li><li>每次匯出保存 SHA-256、權重版本與成績版本快照</li></ul>
+      <Button variant="outline" type="button" onClick={downloadExport} disabled={busy}>建立並下載 CSV</Button>
+      {lastExport && <div className="mt-[18px] grid gap-1 rounded-xl bg-accent p-3.5"><span className="text-[11px] text-muted-foreground">Export ID</span><code className="break-all text-[11px]">{lastExport.id}</code><span className="text-[11px] text-muted-foreground">SHA-256</span><code className="break-all text-[11px]">{lastExport.checksum}</code></div>}
+      {message && <Alert variant="success" className="mt-4"><AlertDescription>{message}</AlertDescription></Alert>}
+      {error && <Alert variant="error" className="mt-4"><AlertDescription>{error}</AlertDescription></Alert>}
     </section>
   </div>;
 }

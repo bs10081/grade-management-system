@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { loadMobileContext, loadMobileSettings, saveMobileSettings, type MobileSettings } from "../mobile-settings";
 import { loadCourses, loadGradingList, gradesCsv, downloadCsv, type GradingList } from "./grading-list";
 
@@ -64,20 +68,25 @@ export function MobilePack() {
       </div>
 
       <div className="ui-app-body scroll">
-        {error ? <p className="notice danger">{error}</p> : null}
+        {error ? (
+          <Alert variant="error">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
 
         <div className="ui-acc">
           <details open>
             <summary>輸出</summary>
             <div className="ui-acc-body">
-              <p className="muted" style={{ margin: 0 }}>
+              <p className="m-0 text-muted-foreground">
                 目前評量：<b>{selected?.title ?? "（未選）"}</b>
                 {" · "}
                 {selected ? `${selected.gradedCount}/${selected.paperCount} 已登，缺 ${selected.missingCount}` : ""}
               </p>
-              <button
-                className="button secondary full"
+              <Button
+                variant="outline"
                 type="button"
+                className="w-full"
                 disabled={!data || !selected}
                 onClick={() => {
                   if (!data || !selected) return;
@@ -86,10 +95,14 @@ export function MobilePack() {
                 }}
               >
                 匯出成績 CSV（{data?.rows.length ?? 0} 列）
-              </button>
-              {exported ? <p className="notice success" style={{ margin: 0 }}>{exported}</p> : null}
-              <p className="muted" style={{ margin: 0, fontSize: "var(--ui-meta)" }}>
-                欄位：<code className="mono">student_no, student_name, assessment_code, token, score, max_score, status, version, row_status</code>；UTF-8 BOM，Excel 直接可開。
+              </Button>
+              {exported ? (
+                <Alert variant="success">
+                  <AlertDescription>{exported}</AlertDescription>
+                </Alert>
+              ) : null}
+              <p className="m-0 text-[var(--ui-meta)] text-muted-foreground">
+                欄位：<code className="font-mono">student_no, student_name, assessment_code, token, score, max_score, status, version, row_status</code>；UTF-8 BOM，Excel 直接可開。
               </p>
             </div>
           </details>
@@ -99,9 +112,10 @@ export function MobilePack() {
             <div className="ui-acc-body">
               {settings ? (
                 <>
-                  <label style={{ display: "grid", gap: 5 }}>
-                    <span className="muted">同一掃描值的最小間隔（ms）</span>
-                    <input
+                  <Field>
+                    <FieldLabel htmlFor="debounce-ms">同一掃描值的最小間隔（ms）</FieldLabel>
+                    <Input
+                      id="debounce-ms"
                       type="number"
                       min={300}
                       max={5000}
@@ -110,41 +124,56 @@ export function MobilePack() {
                       aria-label="防重間隔"
                       onChange={(event) => patch({ debounceMs: Math.min(5000, Math.max(300, Number(event.target.value) || 1500)) })}
                     />
-                  </label>
+                  </Field>
                   <div className="ui-chips">
-                    <button type="button" aria-pressed={settings.beep} onClick={() => patch({ beep: !settings.beep })}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-pressed={settings.beep}
+                      onClick={() => patch({ beep: !settings.beep })}
+                      className="rounded-full aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background"
+                    >
                       提示音：{settings.beep ? "開" : "關"}
-                    </button>
-                    <button type="button" aria-pressed={settings.privacy} onClick={() => patch({ privacy: !settings.privacy })}>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-pressed={settings.privacy}
+                      onClick={() => patch({ privacy: !settings.privacy })}
+                      className="rounded-full aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background"
+                    >
                       投影隱私（遮蔽姓名）：{settings.privacy ? "開" : "關"}
-                    </button>
+                    </Button>
                   </div>
-                  <p className="muted" style={{ margin: 0, fontSize: "var(--ui-meta)" }}>
+                  <p className="m-0 text-[var(--ui-meta)] text-muted-foreground">
                     設定只存在這支手機的 localStorage；成績與清單一律以伺服器為準。
                   </p>
                 </>
-              ) : <p className="muted">載入設定中…</p>}
+              ) : <p className="text-muted-foreground">載入設定中…</p>}
             </div>
           </details>
 
           <details className="ui-toolgroup" open={testMode}>
             <summary>測試工具（需開啟測試模式）</summary>
             <div className="ui-acc-body">
-              <button className="button button-tool" type="button" aria-pressed={testMode} onClick={() => { setTestMode(!testMode); setArmClear(false); }}>
+              <Button type="button" variant="outline" aria-pressed={testMode} onClick={() => { setTestMode(!testMode); setArmClear(false); }}>
                 {testMode ? "關閉測試模式" : "開啟測試模式"}
-              </button>
+              </Button>
               {testMode ? (
                 <>
-                  <p className="muted" style={{ margin: 0, fontSize: "var(--ui-meta)" }}>
+                  <p className="m-0 text-[var(--ui-meta)] text-muted-foreground">
                     以下動作只影響測試資料，正式登分不受影響。
                   </p>
-                  <div className="button-row">
-                    <Link className="button ghost" href="/m/scan?token=PGD%3ATEST0000">模擬非本評量 token</Link>
-                    <Link className="button ghost" href="/ta/score-sheet">1–10 分 A4 Code128 表</Link>
+                  <div className="flex flex-wrap gap-2.5">
+                    <Button variant="ghost" render={<Link href="/m/scan?token=PGD%3ATEST0000" />}>模擬非本評量 token</Button>
+                    <Button variant="ghost" render={<Link href="/ta/score-sheet" />}>1–10 分 A4 Code128 表</Button>
                   </div>
-                  <button
-                    className="button danger full"
+                  <Button
+                    variant="destructive"
                     type="button"
+                    className="w-full"
                     aria-pressed={armClear}
                     onClick={() => {
                       if (!armClear) { setArmClear(true); return; }
@@ -153,13 +182,13 @@ export function MobilePack() {
                     }}
                   >
                     {armClear ? "再點一次確認：清除全部成績" : "清除全部成績（二次確認）"}
-                  </button>
-                  <p className="notice neutral" style={{ margin: 0 }}>
-                    成績寫入採 append-only 稽核，手機端不提供批次清除；需要逐筆處理請到桌面控制台。
-                  </p>
+                  </Button>
+                  <Alert>
+                    <AlertDescription>成績寫入採 append-only 稽核，手機端不提供批次清除；需要逐筆處理請到桌面控制台。</AlertDescription>
+                  </Alert>
                 </>
               ) : (
-                <p className="muted" style={{ margin: 0, fontSize: "var(--ui-meta)" }}>測試工具預設隱藏，避免在教室裡誤點。</p>
+                <p className="m-0 text-[var(--ui-meta)] text-muted-foreground">測試工具預設隱藏，避免在教室裡誤點。</p>
               )}
             </div>
           </details>

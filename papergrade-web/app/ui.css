@@ -43,7 +43,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--paper);
+  background: var(--background);
 }
 .ui-app-body { flex: 1; display: grid; gap: 12px; align-content: start; padding: 12px 14px 16px; }
 .ui-app-body.scroll { overflow-y: auto; min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
@@ -53,7 +53,7 @@
 /* ---- 狀態列（取代 demo 的一行灰字 #statLine）---- */
 .ui-statusline {
   display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
-  padding: 10px 14px; background: var(--ink); color: #fff;
+  padding: 10px 14px; background: var(--foreground); color: #fff;
   font-size: var(--ui-meta); font-weight: 600;
 }
 .ui-statusline .sep { color: #5d6f66; }
@@ -68,14 +68,14 @@
   display: grid; place-items: center;
 }
 .ui-ring i {
-  width: 16px; height: 16px; border-radius: 50%; background: var(--ink);
+  width: 16px; height: 16px; border-radius: 50%; background: var(--foreground);
   display: grid; place-items: center; font-style: normal; font-size: 9px; font-weight: 800;
 }
 
 /* ---- 手機底部列（一級導覽）---- */
 .ui-tabbar {
-  display: flex; gap: 6px; background: var(--surface);
-  border-top: 1px solid var(--line);
+  display: flex; gap: 6px; background: var(--card);
+  border-top: 1px solid var(--border);
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
 }
 .ui-tabbar a {
@@ -84,24 +84,24 @@
   font-size: var(--ui-body); font-weight: 800; color: #7b8881;
 }
 .ui-tabbar a small { font-size: var(--ui-micro); font-weight: 600; }
-.ui-tabbar a[aria-current="page"] { background: var(--mint); color: var(--green); }
+.ui-tabbar a[aria-current="page"] { background: var(--accent); color: var(--primary); }
 
 /* ---- 手機頂部列：離開 App 的出口（首頁）＋身分＋登出 ---- */
 .ui-appbar {
   display: flex; align-items: center; gap: 10px;
   padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
-  background: var(--surface); border-bottom: 1px solid var(--line);
+  background: var(--card); border-bottom: 1px solid var(--border);
 }
-.ui-appbar-brand { display: flex; align-items: center; gap: 8px; font-size: var(--ui-meta); font-weight: 800; color: var(--ink); }
+.ui-appbar-brand { display: flex; align-items: center; gap: 8px; font-size: var(--ui-meta); font-weight: 800; color: var(--foreground); }
 .ui-appbar-mark {
-  width: 26px; height: 26px; border-radius: 8px; background: var(--green); color: #fff;
+  width: 26px; height: 26px; border-radius: 8px; background: var(--primary); color: #fff;
   display: grid; place-items: center; font-size: var(--ui-micro); font-weight: 900; transform: rotate(-4deg);
 }
 .ui-appbar-id { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: var(--ui-micro); font-weight: 700; color: #6b7a72; }
 .ui-appbar-logout { margin: 0; }
 .ui-appbar-logout button {
   min-height: 30px; padding: 5px 12px; border-radius: 99px;
-  border: 1px solid var(--line); background: var(--paper); color: var(--ink);
+  border: 1px solid var(--border); background: var(--background); color: var(--foreground);
   font: inherit; font-size: var(--ui-micro); font-weight: 750;
 }
 
@@ -118,7 +118,7 @@
 }
 .ui-side .ui-brand { display: flex; gap: 9px; align-items: center; padding: 6px 8px 14px; color: #fff; }
 .ui-side .ui-brand-mark {
-  width: 32px; height: 32px; border-radius: 9px; background: var(--green);
+  width: 32px; height: 32px; border-radius: 9px; background: var(--primary);
   display: grid; place-items: center; font-size: var(--ui-micro); font-weight: 900; transform: rotate(-4deg);
 }
 .ui-side .ui-brand small { display: block; font-size: var(--ui-micro); color: #7d8d85; }
@@ -139,11 +139,11 @@
   border-radius: 9px; font-size: var(--ui-meta); font-weight: 600; color: #cfd9d2;
 }
 .ui-navgroup a:hover { background: #1b2721; }
-.ui-navgroup a[aria-current="page"] { background: var(--green); color: #fff; font-weight: 750; }
+.ui-navgroup a[aria-current="page"] { background: var(--primary); color: #fff; font-weight: 750; }
 .ui-navgroup a .ui-badge {
   margin-left: auto; min-width: 20px; text-align: center;
   font-size: var(--ui-micro); font-weight: 800;
-  background: var(--watch); color: #fff; border-radius: 99px; padding: 2px 6px;
+  background: var(--warning); color: #fff; border-radius: 99px; padding: 2px 6px;
 }
 .ui-main { padding: 22px 26px 34px; display: grid; gap: 16px; align-content: start; min-width: 0; }
 .ui-topbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
@@ -151,8 +151,8 @@
 .ui-topbar .ui-topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
 /* ---- 手風琴（二級選單 / 收纳）---- */
-.ui-acc { background: var(--surface); border: 1px solid var(--line); border-radius: var(--ui-r-m); overflow: hidden; display: grid; }
-.ui-acc > details { border-top: 1px solid var(--line); }
+.ui-acc { background: var(--card); border: 1px solid var(--border); border-radius: var(--ui-r-m); overflow: hidden; display: grid; }
+.ui-acc > details { border-top: 1px solid var(--border); }
 .ui-acc > details:first-child { border-top: 0; }
 .ui-acc summary {
   list-style: none; cursor: pointer; padding: 13px 15px;
@@ -168,18 +168,18 @@
 .ui-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .ui-chip {
   min-height: 34px; padding: 6px 13px; border-radius: 99px;
-  border: 1px solid var(--line); background: var(--surface);
+  border: 1px solid var(--border); background: var(--card);
   font: inherit; font-size: var(--ui-micro); font-weight: 750; color: #6b7a72;
 }
-.ui-chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.ui-chip[aria-pressed="true"] { background: var(--foreground); color: #fff; border-color: var(--foreground); }
 
 /* ---- 進度列（依評量/堆分組的清單）---- */
-.ui-progressrow { background: var(--surface); border: 1px solid var(--line); border-radius: var(--ui-r-m); padding: 12px 14px; display: grid; gap: 8px; }
+.ui-progressrow { background: var(--card); border: 1px solid var(--border); border-radius: var(--ui-r-m); padding: 12px 14px; display: grid; gap: 8px; }
 .ui-progressrow .ui-progressrow-head { display: flex; align-items: center; gap: 9px; font-weight: 750; font-size: var(--ui-body); }
 .ui-progressrow .ui-bar { height: 6px; border-radius: 99px; background: #e7eae5; overflow: hidden; }
-.ui-progressrow .ui-bar i { display: block; height: 100%; background: var(--green); }
-.ui-progressrow.gap .ui-bar i { background: var(--watch); }
-.ui-progressrow .ui-progressrow-note { font-size: var(--ui-meta); color: var(--muted); }
+.ui-progressrow .ui-bar i { display: block; height: 100%; background: var(--primary); }
+.ui-progressrow.gap .ui-bar i { background: var(--warning); }
+.ui-progressrow .ui-progressrow-note { font-size: var(--ui-meta); color: var(--muted-foreground); }
 
 /* ---- 掃描取景框 ---- */
 .ui-reticle {
@@ -198,14 +198,14 @@
 .ui-reticle.tall { min-height: 46vh; }
 
 /* ---- 定位卡 ---- */
-.ui-locate { background: var(--surface); border: 1px solid var(--line); border-radius: var(--ui-r-m); padding: 12px 14px; display: grid; gap: 8px; }
+.ui-locate { background: var(--card); border: 1px solid var(--border); border-radius: var(--ui-r-m); padding: 12px 14px; display: grid; gap: 8px; }
 .ui-locate .ui-locate-name { font-size: var(--ui-h2); font-weight: 800; display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
-.ui-locate .ui-locate-name span { color: var(--muted); font-size: var(--ui-meta); font-weight: 600; }
+.ui-locate .ui-locate-name span { color: var(--muted-foreground); font-size: var(--ui-meta); font-weight: 600; }
 
 /* ---- 分數列 + 快速分數鍵盤 ---- */
 .ui-scoreline {
   display: flex; align-items: baseline; gap: 9px;
-  background: var(--surface); border: 1.5px solid var(--green);
+  background: var(--card); border: 1.5px solid var(--primary);
   border-radius: var(--ui-r-s); padding: 10px 14px;
 }
 .ui-scoreline b { font-family: Georgia, "Noto Serif TC", serif; font-size: 30px; }
@@ -219,11 +219,11 @@
 .ui-pad.cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .ui-pad button {
   min-height: var(--ui-touch); border-radius: var(--ui-r-s);
-  border: 1px solid #cfd8d2; background: var(--surface);
-  font: inherit; font-size: 17px; font-weight: 800; color: var(--ink);
+  border: 1px solid #cfd8d2; background: var(--card);
+  font: inherit; font-size: 17px; font-weight: 800; color: var(--foreground);
 }
-.ui-pad button[aria-pressed="true"] { border-color: var(--green); background: var(--mint); color: var(--green); }
-.ui-pad button.zero { color: var(--danger); border-color: #e8c1bd; }
+.ui-pad button[aria-pressed="true"] { border-color: var(--primary); background: var(--accent); color: var(--primary); }
+.ui-pad button.zero { color: var(--destructive); border-color: #e8c1bd; }
 .ui-pad button.miss { font-size: var(--ui-meta); }
 .ui-pad button.wide { grid-column: span 2; }
 
@@ -236,12 +236,12 @@
 .ui-pick { display: grid; gap: 10px; }
 .ui-pick option, .ui-pick .ui-pick-opt {
   display: flex; align-items: center; gap: 12px;
-  background: var(--surface); border: 1.5px solid var(--line);
+  background: var(--card); border: 1.5px solid var(--border);
   border-radius: var(--ui-r-m); padding: 14px;
 }
-.ui-pick .ui-pick-opt[aria-pressed="true"] { border-color: var(--green); background: var(--mint); }
+.ui-pick .ui-pick-opt[aria-pressed="true"] { border-color: var(--primary); background: var(--accent); }
 .ui-pick .ui-pick-opt b { display: block; font-size: var(--ui-body); }
-.ui-pick .ui-pick-opt small { color: var(--muted); font-size: var(--ui-meta); }
+.ui-pick .ui-pick-opt small { color: var(--muted-foreground); font-size: var(--ui-meta); }
 .ui-pick .ui-pick-opt .ui-pick-count { margin-left: auto; font-family: Georgia, "Noto Serif TC", serif; font-size: 20px; }
 
 /* ---- 表格型號修正（globals 的 th 是 9px）---- */
@@ -275,7 +275,7 @@
   .ui-pad.cols-6 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 @media (min-width: 681px) {
-  .ui-app { max-width: 520px; margin-inline: auto; border-inline: 1px solid var(--line); }
+  .ui-app { max-width: 520px; margin-inline: auto; border-inline: 1px solid var(--border); }
 }
 
 /* 手機 App 殼必須自己管高度，而且**外層 `main` 也要一起鎖**：
@@ -295,7 +295,7 @@ main:has(> .ui-app) > .ui-app { flex: 1; min-height: 0; }
 /* 登入頁：表單就是 hero 的第二欄，沿用同一套品牌排版，不再另開一套 shell。 */
 .hero.compact { min-height: 520px; }
 .login-form { display: grid; gap: 11px; padding: 30px; align-content: center; }
-.login-form label { color: var(--muted); font-size: 11px; font-weight: 750; }
+.login-form label { color: var(--muted-foreground); font-size: 11px; font-weight: 750; }
 .login-form .notice { margin: 2px 0 0; }
 .login-form .privacy-copy { margin-top: 6px; line-height: 1.7; }
 
@@ -304,5 +304,5 @@ main:has(> .ui-app) > .ui-app { flex: 1; min-height: 0; }
 .student-scan { padding: 22px; display: grid; gap: 11px; }
 .student-scan h3 { margin: 0; font: 20px Georgia, serif; }
 .student-manual { display: grid; gap: 8px; }
-.student-manual label { color: var(--muted); font-size: 11px; font-weight: 750; }
+.student-manual label { color: var(--muted-foreground); font-size: 11px; font-weight: 750; }
 .student-manual input { width: 100%; font-family: ui-monospace, monospace; letter-spacing: .07em; }

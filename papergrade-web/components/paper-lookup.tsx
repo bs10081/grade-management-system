@@ -3,6 +3,12 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/client-api";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import type { PaperView } from "./student-portal";
 import { EmptyState } from "./empty-state";
 
@@ -32,7 +38,7 @@ export function PaperLookup({ token }: { token: string }) {
   }, [paper, physical]);
 
   if (error) return <EmptyState title="無法開啟這份紙本" message={`${error} 請確認登入身分與紙本 ownership。`} />;
-  if (!paper) return <div className="lookup-loading">正在安全地核對紙本 ownership…</div>;
+  if (!paper) return <div className="grid min-h-[350px] place-items-center text-muted-foreground">正在安全地核對紙本 ownership…</div>;
 
   async function reportMismatch() {
     setReporting(true); setReportMessage("");
@@ -49,38 +55,48 @@ export function PaperLookup({ token }: { token: string }) {
   }
 
   return (
-    <article className="lookup-card">
-      <div className="lookup-heading">
-        <div><p className="eyebrow">VERIFIED PAPER</p><h1>{paper.assessment.title}</h1></div>
-        <span className="verified-badge">✓ 本人資料</span>
+    <article className="rounded-xl border border-border bg-card p-[38px] shadow-sm max-[680px]:p-[23px]">
+      <div className="flex items-start justify-between gap-5 border-b border-border pb-[26px] max-[680px]:flex-col">
+        <div><p className="eyebrow">VERIFIED PAPER</p><h1 className="m-0 font-heading text-[36px] max-[680px]:text-[29px]">{paper.assessment.title}</h1></div>
+        <Badge variant="success">✓ 本人資料</Badge>
       </div>
-      <div className="lookup-meta">
-        <div><span>學生</span><strong>{paper.student.displayName}</strong><small>{paper.student.studentId}</small></div>
-        <div><span>課程</span><strong>{paper.course.name}</strong><small>{paper.course.term}</small></div>
-        <div><span>系統成績</span><strong className="large-score">{paper.grade.state === "not_published" ? "尚未公布" : paper.grade.score ?? "尚未登記"}</strong><small>{paper.grade.state === "published" && paper.grade.publishedAt ? `公布於 ${new Date(paper.grade.publishedAt).toLocaleString("zh-TW")}` : `滿分 ${paper.assessment.maxScore}`}</small></div>
+      <div className="grid grid-cols-3 py-[30px] max-[680px]:grid-cols-1 max-[680px]:py-0">
+        <div className="flex flex-col border-r border-border px-5 first:pl-0 last:border-0 max-[680px]:border-b max-[680px]:border-border max-[680px]:border-r-0 max-[680px]:px-0 max-[680px]:py-3"><span className="text-[10px] text-muted-foreground">學生</span><strong className="mb-[2px] mt-[7px]">{paper.student.displayName}</strong><small className="text-muted-foreground">{paper.student.studentId}</small></div>
+        <div className="flex flex-col border-r border-border px-5 first:pl-0 last:border-0 max-[680px]:border-b max-[680px]:border-border max-[680px]:border-r-0 max-[680px]:px-0 max-[680px]:py-3"><span className="text-[10px] text-muted-foreground">課程</span><strong className="mb-[2px] mt-[7px]">{paper.course.name}</strong><small className="text-muted-foreground">{paper.course.term}</small></div>
+        <div className="flex flex-col border-r border-border px-5 first:pl-0 last:border-0 max-[680px]:border-b max-[680px]:border-border max-[680px]:border-r-0 max-[680px]:px-0 max-[680px]:py-3"><span className="text-[10px] text-muted-foreground">系統成績</span><strong className="mb-[2px] mt-[7px] font-heading text-[30px]">{paper.grade.state === "not_published" ? "尚未公布" : paper.grade.score ?? "尚未登記"}</strong><small className="text-muted-foreground">{paper.grade.state === "published" && paper.grade.publishedAt ? `公布於 ${new Date(paper.grade.publishedAt).toLocaleString("zh-TW")}` : `滿分 ${paper.assessment.maxScore}`}</small></div>
       </div>
       {paper.permissions.isOwner && paper.grade.state === "not_published" ? (
-        <section className="comparison-box"><p className="notice neutral">老師尚未公布此評量成績。系統不會透露是否已登分；公布後才能進行紙本比對。</p></section>
+        <section className="rounded-xl bg-secondary p-6">
+          <Alert variant="default"><AlertDescription>老師尚未公布此評量成績。系統不會透露是否已登分；公布後才能進行紙本比對。</AlertDescription></Alert>
+        </section>
       ) : paper.permissions.isOwner ? (
-        <section className="comparison-box">
-          <label htmlFor="physical-score">考卷上老師／助教寫的實體分數</label>
-          <div className="comparison-input"><input id="physical-score" type="number" min="0" max={paper.assessment.paperMaxScore} value={physical} onChange={(event) => setPhysical(event.target.value)} placeholder="請輸入紙上分數" /><span>/ {paper.assessment.paperMaxScore}</span></div>
-          {paper.grade.score == null && <p className="notice neutral">系統尚未登記成績，暫時無法比對。</p>}
-          {comparison === "match" && <p className="notice success">✓ 紙本與系統成績一致。</p>}
-          {comparison === "mismatch" && <div className="notice danger">
-            <p>! 分數不一致，請保留考卷並建立差異回報。</p>
-            <label htmlFor="report-note">補充說明（選填）</label>
-            <textarea id="report-note" value={reportNote} onChange={(event) => setReportNote(event.target.value)} maxLength={240} placeholder="例如：紙本右上角紅字為 9 分" />
-            <button className="button danger" onClick={reportMismatch} disabled={reporting}>{reporting ? "回報中" : "回報成績差異"}</button>
-          </div>}
-          {reportMessage && <p className="notice neutral">{reportMessage}</p>}
-          <p className="privacy-copy">實體分數先在瀏覽器中比較；只有你按下「回報成績差異」時才建立唯讀回報事件，而且不會直接修改系統成績。</p>
+        <section className="grid gap-3 rounded-xl bg-secondary p-6">
+          <Field>
+            <FieldLabel htmlFor="physical-score">考卷上老師／助教寫的實體分數</FieldLabel>
+            <div className="flex items-center gap-2.5"><Input id="physical-score" type="number" min="0" max={paper.assessment.paperMaxScore} value={physical} onChange={(event) => setPhysical(event.target.value)} placeholder="請輸入紙上分數" size="lg" className="w-[220px] font-heading text-[25px]" /><span>/ {paper.assessment.paperMaxScore}</span></div>
+          </Field>
+          {paper.grade.score == null && <Alert variant="default"><AlertDescription>系統尚未登記成績，暫時無法比對。</AlertDescription></Alert>}
+          {comparison === "match" && <Alert variant="success"><AlertDescription>✓ 紙本與系統成績一致。</AlertDescription></Alert>}
+          {comparison === "mismatch" && (
+            <Alert variant="error">
+              <AlertDescription>
+                <p>! 分數不一致，請保留考卷並建立差異回報。</p>
+                <Field>
+                  <FieldLabel htmlFor="report-note">補充說明（選填）</FieldLabel>
+                  <Textarea id="report-note" value={reportNote} onChange={(event) => setReportNote(event.target.value)} maxLength={240} placeholder="例如：紙本右上角紅字為 9 分" />
+                </Field>
+                <Button variant="destructive" onClick={reportMismatch} disabled={reporting}>{reporting ? "回報中" : "回報成績差異"}</Button>
+              </AlertDescription>
+            </Alert>
+          )}
+          {reportMessage && <Alert variant="default"><AlertDescription>{reportMessage}</AlertDescription></Alert>}
+          <p className="text-[10px] text-muted-foreground">實體分數先在瀏覽器中比較；只有你按下「回報成績差異」時才建立唯讀回報事件，而且不會直接修改系統成績。</p>
         </section>
       ) : (
-        <p className="notice neutral">你以教學人員身分檢視此紙本；請至快速登分頁進行更新。</p>
+        <Alert variant="default"><AlertDescription>你以教學人員身分檢視此紙本；請至快速登分頁進行更新。</AlertDescription></Alert>
       )}
-      <div className="button-row">
-        <Link className="button secondary" href={paper.permissions.canWrite ? "/ta/scan" : "/student"}>返回{paper.permissions.canWrite ? "快速登分" : "我的成績"}</Link>
+      <div className="mt-[22px] flex flex-wrap gap-2.5">
+        <Button variant="outline" render={<Link href={paper.permissions.canWrite ? "/ta/scan" : "/student"} />}>返回{paper.permissions.canWrite ? "快速登分" : "我的成績"}</Button>
       </div>
     </article>
   );

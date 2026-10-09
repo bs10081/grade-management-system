@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ScanEngine } from "./scan-engine";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 /**
  * 桌面兩階段掃描的相機元件。
@@ -30,7 +31,7 @@ export function CameraScanner({
         onCount={(count) => setMulti(count > 1)}
         onScan={(value) => { void onScan(value.trim()); }}
       />
-      {multi ? <p className="notice neutral">畫面中偵測到多個條碼，請只保留要掃描的一個。</p> : null}
+      {multi ? <Alert variant="default"><AlertDescription>畫面中偵測到多個條碼，請只保留要掃描的一個。</AlertDescription></Alert> : null}
     </>
   );
 }

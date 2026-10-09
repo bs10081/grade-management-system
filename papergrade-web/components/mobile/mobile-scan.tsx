@@ -7,6 +7,10 @@ import { ScanEngine, scanBeep } from "../scan-engine";
 import { loadMobileSettings, saveMobileContext, saveMobileSettings, type MobileSettings } from "../mobile-settings";
 import { apiFetch } from "@/lib/client-api";
 import { extractScannedToken } from "@/lib/scan-token";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 
 type Paper = {
   paperId: string;
@@ -300,13 +304,17 @@ export function MobileScan() {
 
       <div className="ui-app-body scroll">
         {!assessmentId && !paper ? (
-          <p className="notice neutral">尚未選評量。請到 <Link href="/m">/m</Link> 選一場；從「單」點某張紙本會直接落點在這裡。</p>
+          <Alert>
+            <AlertDescription>尚未選評量。請到 <Link href="/m">/m</Link> 選一場；從「單」點某張紙本會直接落點在這裡。</AlertDescription>
+          </Alert>
         ) : null}
 
         <ScanEngine tall accept={accept} onScan={(raw) => void resolve(raw)} disabled={busy} />
 
         {message ? (
-          <p className={`notice ${tone === "bad" ? "danger" : tone === "warn" ? "neutral" : "success"}`} style={{ margin: 0 }}>{message}</p>
+          <Alert variant={tone === "bad" ? "error" : tone === "warn" ? "default" : "success"}>
+            <AlertDescription>{message}</AlertDescription>
+          </Alert>
         ) : null}
 
         {paper ? (
@@ -314,7 +322,7 @@ export function MobileScan() {
             <div className="ui-locate">
               <div className="ui-locate-name">
                 {settings.privacy ? <span>姓名已遮蔽（投影隱私）</span> : paper.student.displayName}
-                <span className="mono">{paper.student.studentId}</span>
+                <span className="font-mono">{paper.student.studentId}</span>
               </div>
               <div className="ui-chips">
                 <span className="ui-chip" aria-pressed>{paper.assessment.paperMaxScore === paper.assessment.maxScore ? `滿分 ${paper.assessment.maxScore}` : `紙本 ${paper.assessment.paperMaxScore} 分 · 系統 ${paper.assessment.maxScore} 分制`}</span>
@@ -327,7 +335,7 @@ export function MobileScan() {
             </div>
 
             <div className="ui-scoreline">
-              <span className="muted">分數</span>
+              <span className="text-muted-foreground">分數</span>
               <input
                 ref={inputRef}
                 value={score}
@@ -364,13 +372,13 @@ export function MobileScan() {
               </button>
             </div>
 
-            <div className="button-row">
-              <button className="button ghost" type="button" disabled={busy} onClick={() => { setScore(""); setPaper(null); setMessage(""); setNote(""); setUndoStack([]); }}>
+            <div className="flex flex-wrap gap-2.5">
+              <Button variant="ghost" type="button" disabled={busy} onClick={() => { setScore(""); setPaper(null); setMessage(""); setNote(""); setUndoStack([]); }}>
                 換下一張
-              </button>
-              <button className="button ghost" type="button" disabled={busy || undoStack.length === 0} onClick={restorePrevious}>
+              </Button>
+              <Button variant="ghost" type="button" disabled={busy || undoStack.length === 0} onClick={restorePrevious}>
                 復原上一筆（{undoStack.length}）
-              </button>
+              </Button>
             </div>
 
             {needOverwrite ? (
@@ -378,19 +386,19 @@ export function MobileScan() {
                 <details open>
                   <summary>覆寫確認</summary>
                   <div className="ui-acc-body">
-                    <p className="muted" style={{ margin: 0 }}>這張已有成績（{paper.grade.score}，v{paper.grade.version}）。覆寫必須寫原因，會進 audit。</p>
-                    <label style={{ display: "grid", gap: 5 }}>
-                      <span className="muted">覆寫原因（至少 3 字）</span>
-                      <input value={overwriteReason} onChange={(event) => setOverwriteReason(event.target.value)} aria-label="覆寫原因" />
-                    </label>
-                    <button
-                      className="button danger"
+                    <p className="m-0 text-muted-foreground">這張已有成績（{paper.grade.score}，v{paper.grade.version}）。覆寫必須寫原因，會進 audit。</p>
+                    <Field>
+                      <FieldLabel htmlFor="overwrite-reason">覆寫原因（至少 3 字）</FieldLabel>
+                      <Input id="overwrite-reason" value={overwriteReason} onChange={(event) => setOverwriteReason(event.target.value)} aria-label="覆寫原因" />
+                    </Field>
+                    <Button
+                      variant="destructive"
                       type="button"
                       disabled={busy || overwriteReason.trim().length < 3}
                       onClick={() => void commit(Number(score), { confirmOverwrite: true })}
                     >
                       確認覆寫為 {score || "—"}
-                    </button>
+                    </Button>
                   </div>
                 </details>
               </div>
@@ -400,13 +408,13 @@ export function MobileScan() {
               <details>
                 <summary>備註與隱私</summary>
                 <div className="ui-acc-body">
-                  <label style={{ display: "grid", gap: 5 }}>
-                    <span className="muted">備註（寫入 audit）</span>
-                    <input value={note} onChange={(event) => setNote(event.target.value)} aria-label="備註" placeholder="例：補交、當堂更正" />
-                  </label>
-                  <button className="button ghost" type="button" onClick={togglePrivacy}>
+                  <Field>
+                    <FieldLabel htmlFor="grade-note">備註（寫入 audit）</FieldLabel>
+                    <Input id="grade-note" value={note} onChange={(event) => setNote(event.target.value)} aria-label="備註" placeholder="例：補交、當堂更正" />
+                  </Field>
+                  <Button variant="ghost" type="button" onClick={togglePrivacy}>
                     投影隱私模式：{settings.privacy ? "開啟（姓名遮蔽）" : "關閉"}
-                  </button>
+                  </Button>
                 </div>
               </details>
             </div>
@@ -417,10 +425,10 @@ export function MobileScan() {
           <details>
             <summary>沒有相機：手動輸入 token</summary>
             <div className="ui-acc-body">
-              <p className="muted" style={{ margin: 0 }}>可貼 token、<code className="mono">PGD:TOKEN</code>、<code className="mono">ABC-DEF-G</code> 人眼格式，或 <code className="mono">/p/&lt;token&gt;</code> 網址。</p>
-              <div className="button-row">
-                <input value={manual} onChange={(event) => setManual(event.target.value)} aria-label="紙本 token" className="mono" style={{ flex: 1 }} />
-                <button className="button secondary" type="submit">定位</button>
+              <p className="m-0 text-muted-foreground">可貼 token、<code className="font-mono">PGD:TOKEN</code>、<code className="font-mono">ABC-DEF-G</code> 人眼格式，或 <code className="font-mono">/p/&lt;token&gt;</code> 網址。</p>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Input className="flex-1 font-mono" value={manual} onChange={(event) => setManual(event.target.value)} aria-label="紙本 token" />
+                <Button variant="outline" type="submit">定位</Button>
               </div>
             </div>
           </details>

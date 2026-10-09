@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PaperLifecycleManager } from "@/components/paper-lifecycle-manager";
 import { ConsoleShell } from "@/components/console-shell";
+import { Button } from "@/components/ui/button";
 import { currentRole } from "@/lib/auth/page-guard";
 
 export const metadata: Metadata = { title: "紙本生命週期" };
@@ -15,15 +16,15 @@ export default async function PaperLifecyclePage() {
       title="紙本補印與作廢"
       description="補印會建立新版本與新 QR，舊 token 立即 superseded；所有操作均需原因、版本檢查與 audit。"
     >
-      <div className="page-width" style={{ display: "grid", gap: 16, alignContent: "start" }}>
+      <div className="page-width grid content-start gap-4">
         <PaperLifecycleManager />
         <div className="ui-acc">
           <details>
             <summary>相關動作</summary>
             <div className="ui-acc-body">
-              <div className="button-row">
-                <Link href="/teacher/templates" className="button ghost">評量範本</Link>
-                <Link href="/audit" className="button ghost">稽核紀錄</Link>
+              <div className="flex flex-wrap gap-2.5">
+                <Button variant="ghost" size="sm" render={<Link href="/teacher/templates" />}>評量範本</Button>
+                <Button variant="ghost" size="sm" render={<Link href="/audit" />}>稽核紀錄</Button>
               </div>
             </div>
           </details>

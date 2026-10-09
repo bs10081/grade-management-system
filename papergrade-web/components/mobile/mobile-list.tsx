@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { downloadCsv, gradesCsv, loadCourses, loadGradingList, type GradingList } from "./grading-list";
 
 type Filter = "all" | "missing" | "locked";
@@ -71,20 +73,36 @@ export function MobileList() {
       </div>
 
       <div className="ui-app-body scroll">
-        {error ? <p className="notice danger">{error}</p> : null}
+        {error ? (
+          <Alert variant="error">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
 
         <div className="ui-chips">
           {FILTERS.map((item) => (
-            <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>
+            <Button
+              key={item.id}
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-pressed={filter === item.id}
+              onClick={() => setFilter(item.id)}
+              className="rounded-full aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background"
+            >
               {item.label(data)}
-            </button>
+            </Button>
           ))}
-          <button type="button" onClick={() => void load()} disabled={busy}>{busy ? "載入中" : "重新載入"}</button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void load()} disabled={busy}>{busy ? "載入中" : "重新載入"}</Button>
         </div>
 
-        {!data && !error ? <p className="muted">載入清單中…</p> : null}
+        {!data && !error ? <p className="text-muted-foreground">載入清單中…</p> : null}
 
-        {data && rows.length === 0 ? <p className="notice neutral">這個篩選條件下沒有紙本。</p> : null}
+        {data && rows.length === 0 ? (
+          <Alert>
+            <AlertDescription>這個篩選條件下沒有紙本。</AlertDescription>
+          </Alert>
+        ) : null}
 
         {rows.map((row) => {
           const score = row.grade?.score;
@@ -93,14 +111,14 @@ export function MobileList() {
               <div className="ui-progressrow-head">
                 <span className={`ui-dot ${row.rowStatus === "missing" ? "warn" : row.grade?.locked ? "bad" : ""}`} />
                 <span>{row.student.displayName}</span>
-                <span className="mono muted" style={{ fontSize: "var(--ui-meta)", fontWeight: 600 }}>{row.student.studentId}</span>
-                <b style={{ marginLeft: "auto", fontFamily: "Georgia, serif", fontSize: 20 }}>
-                  {score ?? "—"}<span className="muted" style={{ fontSize: "var(--ui-meta)", fontWeight: 600 }}> / {selected?.maxScore}</span>
+                <span className="font-mono text-[var(--ui-meta)] font-semibold text-muted-foreground">{row.student.studentId}</span>
+                <b className="ml-auto font-heading text-[20px]">
+                  {score ?? "—"}<span className="text-[var(--ui-meta)] font-semibold text-muted-foreground"> / {selected?.maxScore}</span>
                 </b>
               </div>
               <div className="ui-bar"><i style={{ width: score == null || !selected ? 0 : `${Math.round((score / selected.maxScore) * 100)}%` }} /></div>
               <div className="ui-progressrow-note">
-                <span className="mono">{row.token}</span>
+                <span className="font-mono">{row.token}</span>
                 {" · "}
                 {row.rowStatus === "missing" ? "未登分" : row.grade?.locked ? "已鎖定（需走改分審核）" : `v${row.grade?.version} · ${row.grade?.status}`}
               </div>
@@ -112,10 +130,11 @@ export function MobileList() {
           <details>
             <summary>輸出這場評量</summary>
             <div className="ui-acc-body">
-              <p className="muted" style={{ margin: 0 }}>匯出目前清單（含缺登列）為 CSV，欄位對齊 `scripts/import_la_grades.py`。</p>
-              <button
-                className="button secondary full"
+              <p className="m-0 text-muted-foreground">匯出目前清單（含缺登列）為 CSV，欄位對齊 `scripts/import_la_grades.py`。</p>
+              <Button
+                variant="outline"
                 type="button"
+                className="w-full"
                 disabled={!data || !selected}
                 onClick={() => {
                   if (!data || !selected) return;
@@ -123,7 +142,7 @@ export function MobileList() {
                 }}
               >
                 匯出 CSV（{data?.rows.length ?? 0} 列）
-              </button>
+              </Button>
             </div>
           </details>
         </div>

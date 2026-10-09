@@ -46,7 +46,7 @@ export function ConsoleShell({
             ) : null}
             {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
             <h1>{title}</h1>
-            {description ? <p className="muted" style={{ maxWidth: 520, margin: "6px 0 0" }}>{description}</p> : null}
+            {description ? <p className="mt-1.5 max-w-[520px] text-muted-foreground">{description}</p> : null}
           </div>
           {actions ? <div className="ui-topbar-right">{actions}</div> : null}
         </header>

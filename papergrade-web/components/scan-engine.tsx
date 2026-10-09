@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 
 /**
  * 相機連續掃描引擎。
@@ -230,10 +232,10 @@ export function ScanEngine({ accept, onScan, disabled = false, tall = false, aut
           <div className="ui-reticle-hint">{error || "尚未開啟相機"}</div>
         )}
       </div>
-      <button className="button secondary full" type="button" onClick={active ? stop : start} disabled={disabled}>
+      <Button variant="outline" className="min-h-11 w-full" type="button" onClick={active ? stop : start} disabled={disabled}>
         {active ? "關閉相機" : (label ?? "開啟相機連續掃描")}
-      </button>
-      {error ? <p className="notice danger">{error}</p> : null}
+      </Button>
+      {error ? <Alert variant="error"><AlertDescription>{error}</AlertDescription></Alert> : null}
     </>
   );
 }
