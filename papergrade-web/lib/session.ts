@@ -18,9 +18,11 @@ const DEMO_SESSIONS: Record<string, string> = {
 };
 
 export function demoSessionOptionsForRepository(repo: Repository = getRepository()) {
-  return Object.entries(DEMO_SESSIONS).map(([sessionId, userId]) => {
-    const user = repo.findUser(userId)!;
-    return { sessionId, userId, displayName: user.displayName, role: user.role };
+  // 只列這個 repo 裡真的存在的 demo 身份：正式／副本 DB 沒有 memory seed 的
+  // user-amy／user-ben，硬 `findUser(...)!` 會讓整個切換器 500。
+  return Object.entries(DEMO_SESSIONS).flatMap(([sessionId, userId]) => {
+    const user = repo.findUser(userId);
+    return user ? [{ sessionId, userId, displayName: user.displayName, role: user.role }] : [];
   });
 }
 
