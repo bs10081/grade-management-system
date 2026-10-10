@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { apiFetch } from "@/lib/client-api";
+import { useEffect } from "react";
 import { Sheet, SheetPopup } from "@/components/ui/sheet";
-import { NAV_GROUPS, badgeFor, resolveHref, useNavBadges, type Badges } from "./nav-groups";
+import { SessionSwitcher } from "./session-switcher";
+import { NAV_GROUPS, badgeFor, resolveHref, type Badges } from "./nav-groups";
 import type { Role } from "@/lib/domain/types";
 
 /**
@@ -15,7 +15,7 @@ import type { Role } from "@/lib/domain/types";
  * 頂部列 hamburger → 這個 drawer。內容與桌面側欄同一棵樹（nav-groups），
  * 只差手機把掃描登分指向相機版 `/m/scan`、掃描槍收進「進階」群。
  */
-type Session = {
+export type Session = {
   mode: "demo" | "oidc" | "local";
   current: { displayName: string; role: string } | null;
   logoutUrl: string;
@@ -28,18 +28,15 @@ export function NavDrawer({
   onOpenChange,
   role,
   badges,
+  session,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   role: Role;
   badges: Badges | null;
+  session: Session | null;
 }) {
   const pathname = usePathname();
-  const [session, setSession] = useState<Session | null>(null);
-
-  useEffect(() => {
-    apiFetch<Session>("/api/session").then(setSession).catch(() => setSession(null));
-  }, []);
 
   // 路由切換後自動收合（drawer 內每個連結都導向新頁）。
   useEffect(() => { onOpenChange(false); }, [pathname, onOpenChange]);
@@ -76,6 +73,13 @@ export function NavDrawer({
               </form>
             ) : null}
           </div>
+
+          {session?.mode === "demo" ? (
+            <div className="mx-4 mb-4 flex items-center justify-between gap-2 rounded-xl border border-border px-3.5 py-2.5">
+              <span className="text-[11px] font-bold text-muted-foreground">展示模式</span>
+              <SessionSwitcher />
+            </div>
+          ) : null}
 
           <nav aria-label="手機導覽" className="grid gap-4 px-3 pb-4">
             {NAV_GROUPS.filter((group) => group.roles.includes(role)).map((group) => (

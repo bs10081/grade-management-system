@@ -92,6 +92,7 @@ export function ScanEngine({ accept, onScan, disabled = false, paused = false, t
   const lastRef = useRef({ value: "", at: 0 });
   const handlersRef = useRef({ accept, onScan, onCount });
   const pausedRef = useRef(paused);
+  const autoStartedRef = useRef(false);
   const formatsRef = useRef(formats);
   const [active, setActive] = useState(false);
   const [error, setError] = useState("");
@@ -216,7 +217,11 @@ export function ScanEngine({ accept, onScan, disabled = false, paused = false, t
   }, [loop, stop]);
 
   useEffect(() => {
-    if (autoStart && !active && !disabled) void start();
+    if (autoStart && !autoStartedRef.current && !active && !disabled) {
+      // 只在掛載時自動開一次；之後使用者手動關閉就不再自動重開。
+      autoStartedRef.current = true;
+      void start();
+    }
   }, [autoStart, active, disabled, start]);
 
   useEffect(() => {

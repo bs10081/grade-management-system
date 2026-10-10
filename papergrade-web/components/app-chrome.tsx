@@ -12,6 +12,7 @@ import { Header } from "./header";
  * 桌面控制台（`/ta/*`、`/teacher/*`、`/audit`）保留頁首，導覽交給側欄。
  */
 const APP_ROUTES = ["/m"];
+const CONSOLE_ROUTES = ["/ta", "/teacher", "/audit"];
 
 export function AppChrome({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -19,9 +20,15 @@ export function AppChrome({ children }: { children: ReactNode }) {
 
   if (isApp) return <main>{children}</main>;
 
+  // 控制台在手機（≤680px）收掉網站頁首：導覽交給共用的 MobileTopBar，
+  // 否則「網站頁首＋第二條導覽列」會把 hamburger 推到第二列，與 `/m` 不一致。
+  const isConsole = CONSOLE_ROUTES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+
   return (
     <>
-      <Header />
+      <div className={isConsole ? "site-header site-header--console" : "site-header"}>
+        <Header />
+      </div>
       <main className="min-h-[calc(100vh-150px)]">{children}</main>
       <footer className="mx-auto mt-0 flex w-full max-w-[1240px] items-center justify-between gap-5 border-t border-border px-6 pt-7 pb-[34px] text-xs tracking-[.04em] text-muted-foreground max-[680px]:flex-col">
         <span>PaperGrade</span>
