@@ -68,3 +68,37 @@ for (const identity of IDENTITIES) {
     }
   });
 }
+
+/**
+ * 手機導覽統一模型（≤680px）：`/m` 與控制台都是「頂部 hamburger → 左側 drawer」，
+ * 不再有底部 tab bar / 頂部橫列兩種擺法。掃描登分在手機指向相機版 /m/scan，
+ * 掃描槍收進「進階」群。
+ */
+test.describe("mobile drawer nav", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test.beforeEach(async ({ context }) => {
+    await context.addCookies([
+      { name: "papergrade_demo_session", value: "ssn_9Vz4bM2tQ6kF", url: "http://127.0.0.1:3100" },
+    ]);
+  });
+
+  test("console: hamburger opens drawer and navigates", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto("/teacher", { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "開啟導覽" }).click();
+    await page.getByRole("link", { name: "成績簿與匯出" }).click();
+    await expect(page).toHaveURL(/\/teacher\/gradebook/);
+    expect(errors, "console errors").toEqual([]);
+  });
+
+  test("mobile app: no bottom tabbar; drawer maps scan to /m/scan, wedge under 進階", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto("/m/list", { waitUntil: "networkidle" });
+    await expect(page.locator(".ui-tabbar")).toHaveCount(0);
+    await page.getByRole("button", { name: "開啟導覽" }).click();
+    await expect(page.getByRole("link", { name: "掃描登分" })).toHaveAttribute("href", "/m/scan");
+    await expect(page.getByRole("link", { name: "掃描槍模式" })).toBeVisible();
+    expect(errors, "console errors").toEqual([]);
+  });
+});

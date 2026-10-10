@@ -73,38 +73,18 @@
   display: grid; place-items: center; font-style: normal; font-size: 9px; font-weight: 800;
 }
 
-/* ---- 手機底部列（一級導覽）---- */
-.ui-tabbar {
-  display: flex; gap: 6px; background: var(--card);
-  border-top: 1px solid var(--border);
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
-}
-.ui-tabbar a {
-  flex: 1; min-height: var(--ui-touch); display: grid; place-content: center; gap: 2px;
-  border-radius: var(--ui-r-s); text-align: center;
-  font-size: var(--ui-body); font-weight: 800; color: var(--muted-foreground);
-}
-.ui-tabbar a small { font-size: var(--ui-micro); font-weight: 600; }
-.ui-tabbar a[aria-current="page"] { background: var(--accent); color: var(--accent-foreground); }
-
-/* ---- 手機頂部列：離開 App 的出口（首頁）＋身分＋登出 ---- */
+/* ---- 手機頂部列：hamburger 開左側 drawer（與控制台 ui-mobilebar 同一模型）---- */
 .ui-appbar {
   display: flex; align-items: center; gap: 10px;
   padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
   background: var(--card); border-bottom: 1px solid var(--border);
 }
-.ui-appbar-brand { display: flex; align-items: center; gap: 8px; font-size: var(--ui-meta); font-weight: 800; color: var(--foreground); }
-.ui-appbar-mark {
-  width: 26px; height: 26px; border-radius: 8px; background: var(--brand); color: #fff;
-  display: grid; place-items: center; font-size: var(--ui-micro); font-weight: 900; transform: rotate(-4deg);
+.ui-appbar-menu {
+  min-height: 36px; padding: 6px 10px; border-radius: 9px;
+  border: 1px solid var(--border); background: var(--background); color: var(--foreground);
+  display: inline-flex; align-items: center;
 }
 .ui-appbar-id { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: var(--ui-micro); font-weight: 700; color: var(--muted-foreground); }
-.ui-appbar-logout { margin: 0; }
-.ui-appbar-logout button {
-  min-height: 30px; padding: 5px 12px; border-radius: 99px;
-  border: 1px solid var(--border); background: var(--background); color: var(--foreground);
-  font: inherit; font-size: var(--ui-micro); font-weight: 750;
-}
 
 /* ---- 桌面側欄（一級導覽，樹狀：群 → 路由）---- */
 .ui-shell {
@@ -264,28 +244,27 @@
 .ui-table td, .ui-table th { padding: 12px 10px; font-size: var(--ui-meta); }
 .ui-table td b { font-size: var(--ui-body); }
 
-/* ---- 響應式：手機收側欄、桌面收底部列 ---- */
+/* ---- 響應式：手機收側欄改 drawer、桌面收手機頂部列 ---- */
+/* 手機專用的控制台頂部列（hamburger → drawer）；桌面不渲染視覺。 */
+.ui-mobilebar { display: none; }
 @media (max-width: 680px) {
   .ui-shell { grid-template-columns: 1fr; }
-  /* 側欄在手機上必須是**常駐的橫向導覽列**：原本 `position: static` 讓它變成
-   * 內容上方一個 665px 高的區塊，長頁（快速登分 2161px）一捲動就整個消失，
-   * 要捲回最頂才找得到其他頁面——和手機底部列同一個毛病。
-   * 收成橫向可捲的列，貼在頁首下面，任何滾動位置都摸得到導覽。 */
-  .ui-side {
-    position: sticky; top: 77px; z-index: 40; max-height: none;
-    display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 6px;
-    overflow-x: auto; overscroll-behavior-x: contain;
-    -webkit-overflow-scrolling: touch;
-    padding: 6px 10px;
+  /* 側欄在手機上一律收掉：導覽統一由 `ui-mobilebar` 的 hamburger 開
+   * 左側 drawer（`nav-drawer`），與手機 App 殼同一套模型。
+   * （舊做法是把側欄壓成頁首下的橫向列，和 `/m` 底部列各自一套，已淘汰。） */
+  .ui-side { display: none; }
+  .ui-mobilebar {
+    position: sticky; top: 77px; z-index: 40;
+    display: flex; align-items: center; gap: 10px;
+    background: var(--card); border-bottom: 1px solid var(--border);
+    padding: 7px 12px;
   }
-  .ui-side .ui-brand { display: none; }
-  /* 連結群用 `.ui-navgroup-items` 這個盒子排橫向：`<details>` 的內容在 shadow slot
-   *  裡，對 `<details>` 排 flex/grid 只看到 `summary` 與 slot 兩個盒子，連結永遠直排
-   *  （實測群組 106–176px 高、整條列 207px）。手機上收掉群名，連結排成同一列。 */
-  .ui-navgroup { display: block; }
-  .ui-navgroup > summary { display: none; }
-  .ui-navgroup-items { display: flex; flex-direction: row; gap: 4px; }
-  .ui-navgroup a { display: inline-flex; white-space: nowrap; padding: 8px 10px; }
+  .ui-mobilebar button {
+    min-height: 36px; padding: 6px 10px; border-radius: 9px;
+    border: 1px solid var(--border); background: var(--background); color: var(--foreground);
+    display: inline-flex; align-items: center;
+  }
+  .ui-mobilebar strong { font-size: var(--ui-meta); font-weight: 800; }
   .ui-main { padding: 16px 14px 26px; }
   .ui-pad.cols-6 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }

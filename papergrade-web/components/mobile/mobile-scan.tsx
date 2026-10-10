@@ -323,7 +323,7 @@ export function MobileScan() {
       <div className="ui-app-body scroll">
         {!assessmentId && !paper ? (
           <Alert>
-            <AlertDescription>尚未選評量。請到 <Link href="/m">/m</Link> </AlertDescription>
+            <AlertDescription>尚未選評量。請先到 <Link href="/m" className="underline">選評量</Link> 挑一場。</AlertDescription>
           </Alert>
         ) : null}
 
@@ -465,11 +465,6 @@ export function MobileScan() {
             </div>
           </details>
         </form>
-
-        <div className="ui-chips">
-          <Link href={`/m/list${assessmentId ? `?assessmentId=${encodeURIComponent(assessmentId)}` : ""}`} className="ui-chip" aria-pressed>看清單</Link>
-          <Link href="/m" className="ui-chip" aria-pressed>換評量</Link>
-        </div>
       </div>
     </>
   );
