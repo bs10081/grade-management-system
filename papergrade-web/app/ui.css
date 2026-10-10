@@ -204,6 +204,19 @@
 .ui-locate .ui-locate-name { font-size: var(--ui-h2); font-weight: 800; display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
 .ui-locate .ui-locate-name span { color: var(--muted-foreground); font-size: var(--ui-meta); font-weight: 600; }
 
+/* ---- 掃描確認條：成功回饋不阻斷掃描，~2.5s 自動淡出（見 mobile-scan）---- */
+.ui-confirm {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--accent); color: var(--accent-foreground);
+  border: 1px solid #cfe6d7; border-radius: var(--ui-r-m);
+  padding: 11px 14px; font-size: var(--ui-meta); font-weight: 750;
+}
+.ui-confirm button {
+  margin-left: auto; min-height: 32px; padding: 5px 14px; border-radius: 99px;
+  border: 1px solid var(--border); background: var(--card); color: var(--foreground);
+  font: inherit; font-size: var(--ui-micro); font-weight: 800;
+}
+
 /* ---- 分數列 + 快速分數鍵盤 ---- */
 .ui-scoreline {
   display: flex; align-items: baseline; gap: 9px;

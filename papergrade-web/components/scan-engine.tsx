@@ -65,7 +65,13 @@ export type ScanEngineProps = {
   /** 只接受符合此格式的掃描值；回傳 false 表示忽略。 */
   accept: (raw: string) => boolean;
   onScan: (raw: string) => void;
+  /** true 時**關閉相機**（卸載級）。連續掃描中請改用 `paused`。 */
   disabled?: boolean;
+  /**
+   * true 時**暫停觸發但保持串流**：定位／寫入的 API 往返期間不重複觸發，
+   * 處理完立刻能掃下一張，不必重新開相機（連續掃描的核心）。
+   */
+  paused?: boolean;
   /** 手機全高取景框用 tall。 */
   tall?: boolean;
   autoStart?: boolean;
@@ -77,7 +83,7 @@ export type ScanEngineProps = {
   label?: string;
 };
 
-export function ScanEngine({ accept, onScan, disabled = false, tall = false, autoStart = false, formats, onCount, label }: ScanEngineProps) {
+export function ScanEngine({ accept, onScan, disabled = false, paused = false, tall = false, autoStart = false, formats, onCount, label }: ScanEngineProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -85,14 +91,18 @@ export function ScanEngine({ accept, onScan, disabled = false, tall = false, aut
   const rafRef = useRef(0);
   const lastRef = useRef({ value: "", at: 0 });
   const handlersRef = useRef({ accept, onScan, onCount });
+  const pausedRef = useRef(paused);
   const formatsRef = useRef(formats);
   const [active, setActive] = useState(false);
   const [error, setError] = useState("");
   const [engine, setEngine] = useState<"detector" | "jsqr" | null>(null);
 
   useEffect(() => { handlersRef.current = { accept, onScan, onCount }; formatsRef.current = formats; }, [accept, onScan, onCount, formats]);
+  useEffect(() => { pausedRef.current = paused; }, [paused]);
 
   const fire = useCallback((raw: string) => {
+    // 定位/寫入往返期間保持相機開著，只是不觸發（下一張掃到即續）。
+    if (pausedRef.current) return;
     const now = Date.now();
     // 同一張紙本一直在鏡頭裡：不重複触发（spec §6.5）。
     if (lastRef.current.value === raw && now - lastRef.current.at < SCAN_DEBOUNCE_MS) return;
@@ -227,7 +237,7 @@ export function ScanEngine({ accept, onScan, disabled = false, tall = false, aut
         <canvas ref={canvasRef} hidden />
         <div className="ui-reticle-frame" />
         {active ? (
-          <div className="ui-reticle-hint">連續掃描中（{engine === "detector" ? "BarcodeDetector" : "jsQR"}）</div>
+          <div className="ui-reticle-hint">{paused ? "處理中…（相機保持開啟）" : "連續掃描中（" + (engine === "detector" ? "BarcodeDetector" : "jsQR") + "）"}</div>
         ) : (
           <div className="ui-reticle-hint">{error || "尚未開啟相機"}</div>
         )}

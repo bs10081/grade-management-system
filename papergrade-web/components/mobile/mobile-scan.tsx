@@ -11,6 +11,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "@/components/ui/sheet";
 
 type Paper = {
   paperId: string;
@@ -77,8 +78,18 @@ export function MobileScan() {
   const [progress, setProgress] = useState<{ graded: number; papers: number; missing: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const lastScanRef = useRef({ value: "", at: 0 });
+  /** 寫入成功後的 token：同一張還在鏡頭裡時不重複定位（4 秒後才允許重掃同一張）。 */
+  const writtenRef = useRef({ token: "", at: 0 });
 
   useEffect(() => { setSettings(loadMobileSettings()); }, []);
+
+  // 成功訊息是非阻斷的確認條（Scandit 原則：回饋要明顯但不打斷掃描），自動淡出。
+  useEffect(() => {
+    if (tone === "ok" && message) {
+      const timer = setTimeout(() => setMessage(""), 2500);
+      return () => clearTimeout(timer);
+    }
+  }, [tone, message]);
 
   /** 進度環：寫入後重拉 grading-list，手機端不自己算。 */
   const refreshProgress = useCallback((courseId: string, assessmentIdOfPaper: string) => {
@@ -137,6 +148,8 @@ export function MobileScan() {
       } else {
         // 復原堆疊：記寫入「前」的狀態，復原就是把它寫回去。
         setUndoStack((stack) => [...stack, { score: paper.grade.score, version: paper.grade.version }].slice(-UNDO_STACK_CAP));
+        writtenRef.current = { token: paper.token, at: Date.now() };
+        navigator.vibrate?.(60); // 觸覺回饋（iOS Safari 不支援，靠音效補）
         notify("ok", `✓ 已寫入 ${result.grade.score} / ${result.grade.maxScore}（v${result.grade.version}${result.grade.locked ? "・已自動鎖定" : ""}）`, "save");
         setPaper((current) => current && { ...current, grade: { ...current.grade, score: result.grade.score, version: result.grade.version, locked: result.grade.locked } });
         refreshProgress(paper.course.id, paper.assessment.id);
@@ -215,6 +228,11 @@ export function MobileScan() {
     const now = Date.now();
     if (lastScanRef.current.value === trimmed && now - lastScanRef.current.at < settings.debounceMs) return false;
     lastScanRef.current = { value: trimmed, at: now };
+
+    // 剛寫入的同一張還對著鏡頭：4 秒內忽略同一 token，避免一直重新定位；
+    // 掃到不同條碼即解除（要改同一張請先掃別張或等 4 秒）。
+    const scannedToken = extractScannedToken(trimmed);
+    if (scannedToken && scannedToken === paper?.token && writtenRef.current.token === scannedToken && now - writtenRef.current.at < 4000) return false;
 
     if (!looksLikeScan(trimmed)) {
       notify("bad", "⚠ 這不是 PaperGrade 條碼：紙本應為「PGD:短碼」或裸短碼，分數條碼應為「PGSCORE:分數」。");
@@ -309,12 +327,21 @@ export function MobileScan() {
           </Alert>
         ) : null}
 
-        <ScanEngine tall accept={accept} onScan={(raw) => void resolve(raw)} disabled={busy} />
+        <ScanEngine tall autoStart paused={busy} accept={accept} onScan={(raw) => void resolve(raw)} />
 
         {message ? (
-          <Alert variant={tone === "bad" ? "error" : tone === "warn" ? "default" : "success"}>
-            <AlertDescription>{message}</AlertDescription>
-          </Alert>
+          tone === "ok" ? (
+            <div className="ui-confirm" role="status">
+              <span>{message}</span>
+              {undoStack.length ? (
+                <button type="button" onClick={restorePrevious}>復原</button>
+              ) : null}
+            </div>
+          ) : (
+            <Alert variant={tone === "bad" ? "error" : "default"}>
+              <AlertDescription>{message}</AlertDescription>
+            </Alert>
+          )
         ) : null}
 
         {paper ? (
@@ -381,28 +408,33 @@ export function MobileScan() {
               </Button>
             </div>
 
-            {needOverwrite ? (
-              <div className="ui-acc">
-                <details open>
-                  <summary>覆寫確認</summary>
-                  <div className="ui-acc-body">
-                    <p className="m-0 text-muted-foreground">這張已有成績（{paper.grade.score}，v{paper.grade.version}）。覆寫必須寫原因，會進 audit。</p>
-                    <Field>
-                      <FieldLabel htmlFor="overwrite-reason">覆寫原因（至少 3 字）</FieldLabel>
-                      <Input id="overwrite-reason" value={overwriteReason} onChange={(event) => setOverwriteReason(event.target.value)} aria-label="覆寫原因" />
-                    </Field>
+            {/* 覆寫確認走底部抽屉：原因輸入與確認钮都在拇指區，不用捲。 */}
+            <Sheet open={needOverwrite} onOpenChange={setNeedOverwrite}>
+              <SheetPopup side="bottom">
+                <SheetHeader>
+                  <SheetTitle>覆寫確認</SheetTitle>
+                </SheetHeader>
+                <div className="grid gap-3 px-5 pb-5">
+                  <p className="m-0 text-sm text-muted-foreground">這張已有成績（{paper.grade.score}，v{paper.grade.version}）。覆寫必須寫原因，會進 audit。</p>
+                  <Field>
+                    <FieldLabel htmlFor="overwrite-reason">覆寫原因（至少 3 字）</FieldLabel>
+                    <Input id="overwrite-reason" value={overwriteReason} onChange={(event) => setOverwriteReason(event.target.value)} aria-label="覆寫原因" />
+                  </Field>
+                  <div className="flex gap-2.5">
+                    <Button variant="ghost" type="button" onClick={() => setNeedOverwrite(false)}>取消</Button>
                     <Button
                       variant="destructive"
                       type="button"
+                      className="flex-1"
                       disabled={busy || overwriteReason.trim().length < 3}
                       onClick={() => void commit(Number(score), { confirmOverwrite: true })}
                     >
                       確認覆寫為 {score || "—"}
                     </Button>
                   </div>
-                </details>
-              </div>
-            ) : null}
+                </div>
+              </SheetPopup>
+            </Sheet>
 
             <div className="ui-acc">
               <details>
