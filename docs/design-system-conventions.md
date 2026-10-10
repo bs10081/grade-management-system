@@ -59,7 +59,7 @@
 
 ## 保留不動的版面 primitives（ui.css 管理）
 
-`ui-shell`、`ui-side`、`ui-main`、`ui-topbar`、`ui-navgroup*`、`ui-app*`、`ui-appbar*`、`ui-tabbar`、`ui-acc*`、`ui-chips`、`ui-reticle*`、`ui-locate`、`ui-scoreline`、`ui-pad`、`ui-progressrow*`、`ui-pick*`、`ui-statusline`、`ui-dot`、`ui-ring`、`score-sheet-page`、`barcode-grid`、`print-instruction` — 這些是殼層/列印/掃描器版面 primitives，class 名稱保留，裡面的**按鈕、輸入框、badge、dialog** 才換成 coss 元件。
+`ui-shell`、`ui-side`、`ui-main`、`ui-topbar`、`ui-navgroup*`、`ui-mobilebar`、`ui-app*`、`ui-appbar*`、`ui-appbar-menu`、`ui-acc*`、`ui-chips`、`ui-reticle*`、`ui-locate`、`ui-confirm`、`ui-scoreline`、`ui-pad`、`ui-progressrow*`、`ui-pick*`、`ui-statusline`、`ui-dot`、`ui-ring`、`score-sheet-page`、`barcode-grid`、`print-instruction` — 這些是殼層/列印/掃描器版面 primitives，class 名稱保留，裡面的**按鈕、輸入框、badge、dialog** 才換成 coss 元件。（`ui-tabbar` 已淘汰：手機導覽統一為左 drawer，見 design-system.md「導覽模型」。）
 
 ## 觸控（掃描登分流程）
 

@@ -1,15 +1,19 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { BrandButton } from "@/components/brand-button";
+import { getCurrentUser } from "@/lib/session";
 
 const roles = [
-  { href: "/student", n: "01", label: "學生端", title: "核對自己的成績", body: "登入後掃紙本 QR，只能讀取本人資料；輸入紙上分數即可比對一致性。", action: "進入學生端" },
-  { href: "/m", n: "02", label: "手機端", title: "一支手機完成整班登分", body: "選評量 → 連續掃描 → 點分數即入帳；缺登名單與 CSV 匯出都在同一支 App 裡。", action: "開啟手機登分" },
-  { href: "/ta/scan", n: "03", label: "助教端", title: "兩掃完成一筆登分", body: "先掃考卷 QR，再掃 A4 Code128 分數碼；內建防重、覆寫確認與版本衝突。", action: "開始快速登分" },
-  { href: "/teacher", n: "04", label: "老師端", title: "從成績看見風險", body: "加權進度、缺漏與預警原因集中呈現；可用課程範本快速建立下一個評量。", action: "查看老師總覽" },
+  { href: "/student", n: "01", label: "學生端", title: "核對自己的成績", body: "登入後掃紙本 QR，只能讀取本人資料；輸入紙上分數即可比對一致性。", action: "進入學生端", audience: ["student"] },
+  { href: "/m", n: "02", label: "手機端", title: "一支手機完成整班登分", body: "選評量 → 連續掃描 → 點分數即入帳；缺登名單與 CSV 匯出都在同一支 App 裡。", action: "開啟手機登分", audience: ["assistant", "teacher"] },
+  { href: "/ta/scan", n: "03", label: "助教端", title: "兩掃完成一筆登分", body: "先掃考卷 QR，再掃 A4 Code128 分數碼；內建防重、覆寫確認與版本衝突。", action: "開始快速登分", audience: ["assistant", "teacher"] },
+  { href: "/teacher", n: "04", label: "老師端", title: "從成績看見風險", body: "加權進度、缺漏與預警原因集中呈現；可用課程範本快速建立下一個評量。", action: "查看老師總覽", audience: ["assistant", "teacher"] },
 ];
 
-export default function Home() {
+export default async function Home() {
+  const user = await getCurrentUser();
+  const isStudent = user?.role === "student";
+  const isStaff = user?.role === "assistant" || user?.role === "teacher";
   return (
     <>
       {/* ---- Hero ---- */}
@@ -23,8 +27,16 @@ export default function Home() {
             PaperGrade 以學生專屬 opaque QR 串起紙本作業、助教登分與教師預警；保留紙筆教學的彈性，同時建立可稽核的資料鏈。
           </p>
           <div className="flex flex-wrap gap-2.5">
-            <BrandButton size="lg" render={<Link href="/ta/scan" />}>體驗兩階段掃描</BrandButton>
-            <Button variant="outline" size="lg" render={<Link href="/teacher" />}>查看風險儀表板</Button>
+            {isStudent ? (
+              <BrandButton size="lg" render={<Link href="/student" />}>查看我的紙本成績</BrandButton>
+            ) : (
+              <>
+                <BrandButton size="lg" render={<Link href={isStaff ? "/m/scan" : "/login"} />}>
+                  {isStaff ? "開始登分" : "登入"}
+                </BrandButton>
+                {isStaff ? <Button variant="outline" size="lg" render={<Link href="/teacher" />}>查看風險儀表板</Button> : null}
+              </>
+            )}
           </div>
         </div>
         <div className="relative flex h-[430px] items-center justify-center max-[1000px]:h-[360px] max-[680px]:mx-[-60px] max-[680px]:scale-[.77]" aria-label="紙本到成績資料流程示意">
@@ -57,23 +69,35 @@ export default function Home() {
           </div>
         </div>
         <div className="grid gap-3.5 min-[1080px]:grid-cols-4 max-[680px]:grid-cols-1 max-[1000px]:grid-cols-3">
-          {roles.map((role) => (
-            <Link
-              href={role.href}
-              key={role.n}
-              className="flex min-h-[280px] flex-col rounded-xl border border-border bg-card/80 p-6.5 transition-[transform,border-color,box-shadow] hover:-translate-y-[5px] hover:border-[#a4c6b7] hover:shadow-[0_20px_60px_rgba(24,47,38,.09)]"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-heading text-[#a6b0ab]">{role.n}</span>
-                <span className="w-fit rounded-sm bg-accent px-2 py-1 text-[10px] font-extrabold tracking-[.05em] text-brand uppercase">{role.label}</span>
+          {roles.map((role) => {
+            // 介紹區一律呈現四種角色（這是 introduction）；但只有真的能開的卡片
+            // 才帶 action 連結，避免已登入者點了卻被路由守門擋下（看得到卻用不到）。
+            const clickable = !user || role.audience.includes(user.role);
+            const card = (
+              <>
+                <div className="flex items-center justify-between">
+                  <span className="font-heading text-[#a6b0ab]">{role.n}</span>
+                  <span className="w-fit rounded-sm bg-accent px-2 py-1 text-[10px] font-extrabold tracking-[.05em] text-brand uppercase">{role.label}</span>
+                </div>
+                <h3 className="mt-10 mb-2.5 font-heading text-[21px] font-medium min-[1080px]:mt-7">{role.title}</h3>
+                <p className="text-[13px] text-muted-foreground">{role.body}</p>
+                {clickable ? (
+                  <strong className="mt-auto text-xs text-brand">
+                    {role.action} <span className="float-right text-base">↗</span>
+                  </strong>
+                ) : null}
+              </>
+            );
+            return clickable ? (
+              <Link href={role.href} key={role.n} className="flex min-h-[280px] flex-col rounded-xl border border-border bg-card/80 p-6.5 transition-[transform,border-color,box-shadow] hover:-translate-y-[5px] hover:border-[#a4c6b7] hover:shadow-[0 20px 60px_rgba(24,47,38,.09)]">
+                {card}
+              </Link>
+            ) : (
+              <div key={role.n} className="flex min-h-[280px] flex-col rounded-xl border border-border bg-card/80 p-6.5">
+                {card}
               </div>
-              <h3 className="mt-10 mb-2.5 font-heading text-[21px] font-medium min-[1080px]:mt-7">{role.title}</h3>
-              <p className="text-[13px] text-muted-foreground">{role.body}</p>
-              <strong className="mt-auto text-xs text-brand">
-                {role.action} <span className="float-right text-base">↗</span>
-              </strong>
-            </Link>
-          ))}
+            );
+          })}
         </div>
       </section>
     </>

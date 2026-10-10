@@ -38,7 +38,7 @@
 ## 版面 primitives（保留 class / `@utility`）
 
 - `@utility`：`page-width`、`page-shell`、`narrow-page`、`eyebrow`、`serif-num`
-- `app/ui.css`（`--ui-*` tokens + 殼層）：控制台 `ui-shell/ui-side/ui-main/ui-topbar/ui-navgroup*`；手機 App `ui-app/ui-appbar*/ui-tabbar/ui-statusline/ui-dot/ui-ring`；掃描器 `ui-reticle*/ui-locate/ui-scoreline/ui-pad/ui-pick*`；清單 `ui-progressrow*/ui-chips/ui-acc*`
+- `app/ui.css`（`--ui-*` tokens + 殼層）：控制台 `ui-shell/ui-side/ui-main/ui-topbar/ui-navgroup*` + 手機頂部列 `ui-mobilebar`；手機 App `ui-app/ui-appbar*/ui-appbar-menu/ui-statusline/ui-dot/ui-ring`；掃描器 `ui-reticle*/ui-locate/ui-confirm/ui-scoreline/ui-pad/ui-pick*`；清單 `ui-progressrow*/ui-chips/ui-acc*`
 - `app/globals.css`：`score-sheet-page`/`barcode-grid`/`print-instruction` + `@media print`（A4 Code128 分數表，單位是 mm，勿動）
 
 這些 primitives 有精心調過的 sticky / dvh / 觸控 / shadow-DOM 行為（見 ui.css 內註解），改動前必須讀完註解。
@@ -52,6 +52,26 @@ Accordion、Alert、Alert Dialog、Autocomplete、Avatar、Badge、Breadcrumb、
 ## 響應式
 
 全站 breakpoint：**1000px**（桌面→單欄）與 **680px**（手機）。用 `max-[1000px]:` / `max-[680px]:` variants。
+
+## 導覽模型（單一來源：`components/nav-groups.ts`）
+
+手機與桌面共用同一棵導覽樹，只差解析方式（`resolveHref(item, mobile)`）：
+
+- **桌面（>680px）**：`ConsoleNav` 左側欄（`ui-side`），樹狀群組＋圖標。
+- **手機（≤680px）**：`ConsoleNav` 由 CSS 收掉；`ConsoleShell` 渲染 `ui-mobilebar`（hamburger＋頁名），`MobileShell` 的 `ui-appbar` 帶 `ui-appbar-menu`。兩者都開同一個 **`NavDrawer`**（coss `Sheet side="left"`，MOLi 式：品牌頭＋身分卡＋圖標群組＋實色 active pill＋頁尾）。
+- 手機把「掃描登分」`mobileHref` 指向相機版 `/m/scan`；掃描槍（`/ta/scan`）收進「進階」群（`mobileOnly`），不是主路徑但點得到。`mobileOnly`/`desktopOnly` 欄位控制節點只在哪一端出現。
+- 待審／差異徽章由 `useNavBadges(role)` 共用。
+
+**不再使用**底部 tab bar（`ui-tabbar` 已刪）與手機頂部橫列側欄 — 手機只有一種導覽：左 drawer。
+
+## 連續掃描（`scan-engine.tsx` + `mobile/mobile-scan.tsx`）
+
+相機在整場登分**不關閉**（Scandit 三原則：大觸控區、協助瞄準、回饋不可錯過）：
+
+- `ScanEngine` 的 `disabled` = 關串流（卸載級）；`paused` = 只抑制觸發、**保持串流**。`/m/scan` 用 `autoStart` + `paused={busy}`，定位/寫入往返期間相機不死，處理完即掃下一張。
+- 寫入成功後同一 token 4 秒內不重複定位（`writtenRef`），避免鏡頭裡的同一張反覆觸發。
+- 成功回饋是**非阻斷確認條**（`ui-confirm`，~2.5s 自動淡出＋行內復原＋`navigator.vibrate`）；錯誤/警告才用完整 `Alert`。
+- 覆寫確認走底部 `Sheet`（原因＋確認鈕都在拇指區）。
 
 ## 新頁面 checklist
 
@@ -70,6 +90,6 @@ Accordion、Alert、Alert Dialog、Autocomplete、Avatar、Badge、Breadcrumb、
 | `web` | typecheck + vitest + `next build`（hard，Node 22） |
 | `postgres-integration` | 全新 postgres:17 跑 `db:migrate` + `db:verify` |
 | `token-parity` | `node --check papergrade-demo/app.js` + 固定向量 pytest（TS 端向量在 web job） |
-| `ui-smoke` | 22 條 路由×身分 於 production build（demo + ephemeral，零 secrets） |
+| `ui-smoke` | 24 條 路由×身分＋手機 drawer 於 production build（demo + ephemeral，零 secrets） |
 
 視覺跑版不在 CI 覆蓋內：重構前後用 `node papergrade-web/scripts/ui-baseline.mjs --out ../output/ui-<tag>` 截圖比對（`output/` 是 git-ignored）。
