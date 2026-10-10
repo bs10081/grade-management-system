@@ -239,6 +239,8 @@
 .ui-pick .ui-pick-opt b { display: block; font-size: var(--ui-body); }
 .ui-pick .ui-pick-opt small { color: var(--muted-foreground); font-size: var(--ui-meta); }
 .ui-pick .ui-pick-opt .ui-pick-count { margin-left: auto; font-family: Georgia, "Noto Serif TC", serif; font-size: 20px; }
+.ui-pick-section { display: grid; gap: 8px; }
+.ui-pick-section > .eyebrow { margin: 0 0 2px; }
 
 /* ---- 表格型號修正（globals 的 th 是 9px）---- */
 .ui-table th { font-size: var(--ui-micro); letter-spacing: .08em; }

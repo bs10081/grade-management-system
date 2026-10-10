@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ScanEngine, scanBeep } from "../scan-engine";
 import { loadMobileSettings, saveMobileContext, saveMobileSettings, type MobileSettings } from "../mobile-settings";
@@ -309,9 +308,9 @@ export function MobileScan() {
     <>
       <div className="ui-statusline">
         <span className={`ui-dot ${tone === "ok" ? "" : tone === "warn" ? "warn" : "bad"}`} />
-        <span>{paper?.course.name ?? "本場評量"}</span>
+        <span>{paper?.course.name ?? (assessmentId ? "本場評量" : "掃描登分")}</span>
         <span className="sep">｜</span>
-        <span>{paper?.assessment.title ?? (assessmentId ? "載入中" : "未選評量")}</span>
+        <span>{paper?.assessment.title ?? (assessmentId ? "載入中" : "自動定位")}</span>
         <span className="grow">
           {progress ? (
             <span className="ui-ring" style={{ ["--ui-progress" as string]: `${progress.papers ? Math.round((progress.graded / progress.papers) * 100) : 0}%` }}><i>{progress.graded}</i></span>
@@ -321,10 +320,12 @@ export function MobileScan() {
       </div>
 
       <div className="ui-app-body scroll">
-        {!assessmentId && !paper ? (
-          <Alert>
-            <AlertDescription>尚未選評量。請先到 <Link href="/m" className="underline">選評量</Link> 挑一場。</AlertDescription>
-          </Alert>
+        {!paper ? (
+          <p className="m-0 text-[var(--ui-meta)] text-muted-foreground">
+            {assessmentId
+              ? "只接受本場評量的 token；非本場會被拒絕。"
+              : "對準紙本 QR 即可：掃描會自動定位課程、評量與學生，不必先選場。"}
+          </p>
         ) : null}
 
         <ScanEngine tall autoStart paused={busy} accept={accept} onScan={(raw) => void resolve(raw)} />

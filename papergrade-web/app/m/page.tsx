@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/client-api";
 import { saveMobileContext } from "@/components/mobile-settings";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { BrandButton } from "@/components/brand-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,7 +25,7 @@ type GradingListAssessment = {
   missingCount: number;
 };
 
-/** 入口屏選項：grading-list 摘要 + 所屬課程。 */
+/** 鎖定選項：grading-list 摘要 + 所屬課程。 */
 type AssessmentOption = GradingListAssessment & {
   courseId: string;
   courseName: string;
@@ -32,11 +33,9 @@ type AssessmentOption = GradingListAssessment & {
 };
 
 /**
- * 手機入口屏（選評量）：TA 開 App 先選「這場評量」，再進掃描。
- *
- * 資料來源：`/api/courses` → 每門課 `GET /api/staff/grading-list?courseId=`，
- * 把該名下的評量攤平成選項（含登分進度）。locked mode：載入後掃描器只接受
- * 該場評量的 token；成績存在該評量自己的命名空間。
+ * 手機入口屏。QR 自帶課程／評量／學生資訊，所以**預設直接掃描**（自動定位），
+ * 不必先選場。「鎖定一場」是選擇性的專注模式：只接受該場 token、顯示該場進度，
+ * 適合整班掃同一場。
  */
 export default function MobileEntryPage() {
   const router = useRouter();
@@ -81,51 +80,59 @@ export default function MobileEntryPage() {
   return (
     <div className="ui-pick px-0.5 py-1">
       <p className="eyebrow">TA · 手機登分</p>
-      <h1 className="mb-1.5 font-heading text-[var(--ui-h1)]">選擇這場評量</h1>
-      <p className="mb-3.5 text-[var(--ui-meta)] text-muted-foreground">
-        載入後掃描器只接受該場 token（locked mode）；成績存在該評量自己的命名空間。
+      <h1 className="mb-1.5 font-heading text-[var(--ui-h1)]">掃描登分</h1>
+      <p className="mb-4 text-[var(--ui-meta)] text-muted-foreground">
+        紙本 QR 自帶課程、評量與學生資訊——直接掃就會自動定位，不必先選場。
       </p>
 
       {error ? (
-        <Alert variant="error">
+        <Alert variant="error" className="mb-3">
           <AlertDescription>✗ {error}</AlertDescription>
         </Alert>
       ) : null}
-      {!options && !error ? (
-        <div className="grid grid-cols-[1fr_2fr] gap-[18px]" aria-label="載入中">
-          <Skeleton className="h-[280px] rounded-xl" />
-          <Skeleton className="h-[280px] rounded-xl" />
-        </div>
-      ) : (
-        options?.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            className="ui-pick-opt"
-            onClick={() => {
-              // 選評量 = 寫下裝置上下文；「單」「包」都服從這一場。
-              saveMobileContext({ courseId: option.courseId, assessmentId: option.id, title: option.title });
-              router.push(`/m/scan?assessmentId=${encodeURIComponent(option.id)}&courseId=${encodeURIComponent(option.courseId)}`);
-            }}
-          >
-            <span className="grid min-w-0 gap-0.5">
-              <b>{option.courseName} {option.title}</b>
-              <small>
-                {option.courseTerm}・{option.category}・滿分 {option.maxScore}
-                {option.assessmentDate ? `・${option.assessmentDate.slice(0, 10)}` : ""}
-              </small>
-            </span>
-            <span className="ui-pick-count">{option.gradedCount}/{option.paperCount}</span>
-          </button>
-        ))
-      )}
+
+      <BrandButton size="lg" className="mb-6 w-full" onClick={() => router.push("/m/scan")}>
+        直接掃描
+      </BrandButton>
+
+      <div className="ui-pick-section">
+        <p className="eyebrow">或鎖定一場（追蹤該場進度）</p>
+        {!options && !error ? (
+          <div className="grid grid-cols-[1fr_2fr] gap-[18px]" aria-label="載入中">
+            <Skeleton className="h-[120px] rounded-xl" />
+            <Skeleton className="h-[120px] rounded-xl" />
+          </div>
+        ) : (
+          options?.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              className="ui-pick-opt"
+              onClick={() => {
+                // 鎖定 = 寫下裝置上下文；「單」「包」都服從這一場。
+                saveMobileContext({ courseId: option.courseId, assessmentId: option.id, title: option.title });
+                router.push(`/m/scan?assessmentId=${encodeURIComponent(option.id)}&courseId=${encodeURIComponent(option.courseId)}`);
+              }}
+            >
+              <span className="grid min-w-0 gap-0.5">
+                <b>{option.courseName} {option.title}</b>
+                <small>
+                  {option.courseTerm}・{option.category}・滿分 {option.maxScore}
+                  {option.assessmentDate ? `・${option.assessmentDate.slice(0, 10)}` : ""}
+                </small>
+              </span>
+              <span className="ui-pick-count">{option.gradedCount}/{option.paperCount}</span>
+            </button>
+          ))
+        )}
+      </div>
 
       <div className="ui-acc">
         <details>
-          <summary>用別的方式帶入</summary>
+          <summary>沒有相機：輸入紙本短碼</summary>
           <form className="ui-acc-body" onSubmit={onTokenForm}>
             <p className="m-0 text-[var(--ui-meta)] text-muted-foreground">
-              直接輸入紙本短碼（7–16 字元，可含中線），跳過選評量；掃描器會自己定位到該場。
+              直接輸入紙本短碼（7–16 字元，可含中線），掃描器會自己定位到該場。
             </p>
             <div className="flex items-center gap-2">
               <Input
@@ -141,10 +148,6 @@ export default function MobileEntryPage() {
           </form>
         </details>
       </div>
-
-      <Alert>
-        <AlertDescription>⚠ 鎖定模式：進入掃描頁後，非本評量的 token 會被拒絕並提示「非本評量」；要換場請回到這裡重選。</AlertDescription>
-      </Alert>
     </div>
   );
 }
