@@ -7,6 +7,8 @@ import { saveMobileContext } from "@/components/mobile-settings";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { BrandButton } from "@/components/brand-button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   downloadCsv,
   gradesCsv,
@@ -115,44 +117,51 @@ export function MobileList() {
           </Alert>
         ) : null}
 
-        {courses.length > 1 ? (
-          <div className="ui-chips">
-            {courses.map((course) => (
-              <Button
-                key={course.id}
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-pressed={course.id === courseId}
-                onClick={() => {
-                  setCourseId(course.id);
+        <div className="grid gap-2.5">
+          {courses.length > 1 ? (
+            <Field className="gap-1">
+              <FieldLabel className="text-[10px] font-bold text-muted-foreground">課程</FieldLabel>
+              <Select
+                aria-label="課程"
+                items={courses.map((course) => ({ label: `${course.term}｜${course.name}`, value: course.id }))}
+                value={courseId ?? ""}
+                onValueChange={(value) => {
+                  setCourseId(value ?? "");
                   setAssessmentId(null);
                 }}
-                className="rounded-full aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background"
               >
-                {course.name}
-              </Button>
-            ))}
-          </div>
-        ) : null}
+                <SelectTrigger><SelectValue placeholder="選擇課程" /></SelectTrigger>
+                <SelectPopup>
+                  {courses.map((course) => (
+                    <SelectItem key={course.id} value={course.id}>{course.term}｜{course.name}</SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </Field>
+          ) : null}
 
-        {data?.assessments.length ? (
-          <div className="ui-chips">
-            {data.assessments.map((assessment) => (
-              <Button
-                key={assessment.id}
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-pressed={assessment.id === selected?.id}
-                onClick={() => setAssessmentId(assessment.id)}
-                className="rounded-full aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background"
-              >
-                {assessment.title} {assessment.gradedCount}/{assessment.paperCount}
-              </Button>
-            ))}
-          </div>
-        ) : null}
+          <Field className="gap-1">
+            <FieldLabel className="text-[10px] font-bold text-muted-foreground">評量</FieldLabel>
+            <Select
+              aria-label="評量"
+              items={(data?.assessments ?? []).map((assessment) => ({
+                label: `${assessment.title}（${assessment.gradedCount}/${assessment.paperCount}）`,
+                value: assessment.id,
+              }))}
+              value={selected?.id ?? ""}
+              onValueChange={(value) => setAssessmentId(value ?? null)}
+            >
+              <SelectTrigger><SelectValue placeholder={data ? "選擇評量" : "載入中…"} /></SelectTrigger>
+              <SelectPopup>
+                {(data?.assessments ?? []).map((assessment) => (
+                  <SelectItem key={assessment.id} value={assessment.id}>
+                    {assessment.title}（{assessment.gradedCount}/{assessment.paperCount}）
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </Field>
+        </div>
 
         {selected ? (
           <BrandButton size="lg" className="w-full" onClick={scanThis}>
