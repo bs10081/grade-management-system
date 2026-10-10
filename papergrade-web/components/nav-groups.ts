@@ -14,7 +14,6 @@ import {
   ScanLine,
   Settings,
   ShieldCheck,
-  Smartphone,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -53,8 +52,7 @@ export const NAV_GROUPS: NavGroup[] = [
     roles: ["assistant", "teacher"],
     items: [
       { href: "/ta/scan", mobileHref: "/m/scan", label: "掃描登分", icon: ScanLine },
-      { href: "/m", label: "鎖定評量", icon: Smartphone, mobileOnly: true },
-      { href: "/m/list", label: "登分清單", icon: ListChecks },
+      { href: "/m/list", label: "評量清單", icon: ListChecks },
       { href: "/m/pack", label: "輸出・設定", icon: Settings, mobileOnly: true },
       { href: "/ta/score-sheet", label: "Code128 分數表", icon: FileText, desktopOnly: true },
     ],
