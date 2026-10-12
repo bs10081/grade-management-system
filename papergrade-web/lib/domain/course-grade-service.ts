@@ -2,7 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { requireStaff, requireTeacher } from "@/lib/auth";
 import type { Repository } from "@/lib/repository/repository";
 import { isLeaveBypassed, resolveEffectiveGrade } from "./academic-policy-service";
+import { activeBonusesForStudent } from "./bonus-service";
 import { errors } from "./errors";
+import { fromTicks, toTicks } from "./decimal";
 import {
   GRADE_CATEGORIES,
   type Assessment,
@@ -42,13 +44,17 @@ function assessmentCategory(
   studentUserId: string,
   courseId: string,
   category: GradeCategory,
+  bonusTicksByAssessment: Map<string, number>,
+  bonusIdsByAssessment: Map<string, string[]>,
+  ledger: BonusLedger,
 ) {
   const assessments = primaryAssessments(repo, courseId, category);
   if (assessments.length === 0) {
-    return { score: null, itemCount: 0, denominator: 0, missingCount: 0, bypassedCount: 0, rawExamBelow60: [] as string[] };
+    return { score: null, bonusScore: 0, itemCount: 0, denominator: 0, missingCount: 0, bypassedCount: 0, rawExamBelow60: [] as string[] };
   }
 
   let numerator = 0;
+  let bonusNumerator = 0;
   let denominator = 0;
   let missingCount = 0;
   let bypassedCount = 0;
@@ -59,16 +65,32 @@ function assessmentCategory(
     const explicitlyBypassed = direct?.status === "excused" || direct?.status === "void";
     if (isLeaveBypassed(repo, studentUserId, assessment) || explicitlyBypassed) {
       bypassedCount += 1;
+      // 加分不得讓 excused／void／請假免計失效：該評量的加分一律不採計。
+      markAssessmentBonuses(ledger, assessment.id, bonusTicksByAssessment, bonusIdsByAssessment, "excused");
       continue;
     }
     denominator += assessment.weight;
     const resolved = resolveEffectiveGrade(repo, studentUserId, assessment.id);
     const effective = resolved.effective;
     const status = effective?.grade.status;
-    const earned = status === "normal" || status === "late"
-      ? ((effective?.score ?? 0) / (effective?.assessment.maxScore ?? assessment.maxScore)) * 100
-      : 0;
+    const scored = status === "normal" || status === "late";
+    const bonusTicks = bonusTicksByAssessment.get(assessment.id) ?? 0;
+    if (bonusTicks > 0) {
+      if (scored) {
+        ledger.countedTicks += bonusTicks;
+        ledger.byCategory.set(category, (ledger.byCategory.get(category) ?? 0) + bonusTicks);
+      } else {
+        markAssessmentBonuses(ledger, assessment.id, bonusTicksByAssessment, bonusIdsByAssessment, "pending");
+      }
+    }
+    const baseScore = scored ? (effective?.score ?? 0) : 0;
+    const earnedScore = scored ? fromTicks(toTicks(baseScore) + bonusTicks) : 0;
+    const maxScore = effective?.assessment.maxScore ?? assessment.maxScore;
+    const earned = scored ? (earnedScore / maxScore) * 100 : 0;
     numerator += earned * assessment.weight;
+    if (scored && bonusTicks > 0) {
+      bonusNumerator += (earned - (baseScore / maxScore) * 100) * assessment.weight;
+    }
     if (!effective || status === "missing" || status === "absent") missingCount += 1;
     if (EXAM_CATEGORIES.has(category) && effective &&
         (status === "normal" || status === "late") && effective.score < 60) {
@@ -78,12 +100,39 @@ function assessmentCategory(
 
   return {
     score: denominator > 0 ? numerator / denominator : null,
+    bonusScore: denominator > 0 ? bonusNumerator / denominator : 0,
     itemCount: assessments.length,
     denominator,
     missingCount,
     bypassedCount,
     rawExamBelow60,
   };
+}
+
+/**
+ * 加分帳本在計算過程中的歸集：已採計、待採計（原始成績未登分／缺席）、
+ * 以及免計（excused／void／請假）。三種都要回傳給 UI，不能靜默吞掉。
+ */
+interface BonusLedger {
+  countedTicks: number;
+  byCategory: Map<GradeCategory, number>;
+  notCounted: { assessmentId: string; bonusIds: string[]; state: "pending" | "excused" }[];
+}
+
+function markAssessmentBonuses(
+  ledger: BonusLedger,
+  primaryAssessmentId: string,
+  bonusTicksByAssessment: Map<string, number>,
+  bonusIdsByAssessment: Map<string, string[]>,
+  state: "pending" | "excused",
+) {
+  if ((bonusTicksByAssessment.get(primaryAssessmentId) ?? 0) > 0) {
+    ledger.notCounted.push({
+      assessmentId: primaryAssessmentId,
+      bonusIds: bonusIdsByAssessment.get(primaryAssessmentId) ?? [],
+      state,
+    });
+  }
 }
 
 export function calculateStudentCourseGrade(
@@ -100,7 +149,30 @@ export function calculateStudentCourseGrade(
     repo.state().categoryWeights.filter((item) => item.courseId === courseId)
       .map((item) => [item.category, item] as const),
   );
-  const courseHasInteractions = repo.state().interactionRecords.some((item) => item.courseId === courseId);
+
+  // 加分帳本先按「主考評量」歸集成整數刻度，避免 0.1 連加漂移；
+  // 補考／重考的加分歸到它的主考（resolveEffectiveGrade 也是這樣選有效成績）。
+  const bonuses = activeBonusesForStudent(repo, courseId, studentUserId);
+  const bonusTicksByAssessment = new Map<string, number>();
+  const bonusIdsByAssessment = new Map<string, string[]>();
+  let interactionTicks = 0;
+  let semesterTicks = 0;
+  for (const bonus of bonuses) {
+    if (bonus.target === "interaction") {
+      interactionTicks += toTicks(bonus.pointsSystem);
+    } else if (bonus.target === "semester") {
+      semesterTicks += toTicks(bonus.pointsSystem);
+    } else if (bonus.assessmentId) {
+      const target = repo.findAssessment(bonus.assessmentId);
+      const primaryId = target?.makeupForAssessmentId ?? bonus.assessmentId;
+      bonusTicksByAssessment.set(primaryId, (bonusTicksByAssessment.get(primaryId) ?? 0) + toTicks(bonus.pointsSystem));
+      bonusIdsByAssessment.set(primaryId, [...(bonusIdsByAssessment.get(primaryId) ?? []), bonus.id]);
+    }
+  }
+  const ledger: BonusLedger = { countedTicks: 0, byCategory: new Map(), notCounted: [] };
+
+  const courseHasInteractions =
+    repo.state().interactionRecords.some((item) => item.courseId === courseId) || interactionTicks > 0;
 
   let weightedTotal = 0;
   let totalWeight = 0;
@@ -114,8 +186,14 @@ export function calculateStudentCourseGrade(
     if (category === "interaction") {
       const records = repo.state().interactionRecords.filter((item) =>
         item.courseId === courseId && item.studentUserId === studentUserId);
+      const baseTicks = records.reduce((sum, item) => sum + toTicks(item.score), 0);
+      if (interactionTicks > 0) {
+        ledger.countedTicks += interactionTicks;
+        ledger.byCategory.set(category, (ledger.byCategory.get(category) ?? 0) + interactionTicks);
+      }
       detail = {
-        score: courseHasInteractions ? records.reduce((sum, item) => sum + item.score, 0) : null,
+        score: courseHasInteractions ? fromTicks(baseTicks + interactionTicks) : null,
+        bonusScore: courseHasInteractions ? fromTicks(interactionTicks) : 0,
         itemCount: records.length,
         denominator: records.length,
         missingCount: 0,
@@ -123,7 +201,7 @@ export function calculateStudentCourseGrade(
         rawExamBelow60: [] as string[],
       };
     } else {
-      detail = assessmentCategory(repo, studentUserId, courseId, category);
+      detail = assessmentCategory(repo, studentUserId, courseId, category, bonusTicksByAssessment, bonusIdsByAssessment, ledger);
     }
     const weight = configured?.weight ?? 0;
     if (detail.score != null) {
@@ -138,6 +216,7 @@ export function calculateStudentCourseGrade(
       label: CATEGORY_LABELS[category],
       score: detail.score == null ? null : round(detail.score),
       exactScore: detail.score,
+      bonusScore: detail.score == null ? null : round(detail.bonusScore),
       weight,
       weightVersion: configured?.version ?? 0,
       itemCount: detail.itemCount,
@@ -147,16 +226,39 @@ export function calculateStudentCourseGrade(
     };
   });
 
+  const baseExact = totalWeight > 0 ? weightedTotal / totalWeight : null;
+  // 學期加分在加權結果算完之後直接加：+1 就是學期總分 +1。
+  // 目前沒有任何可採計類別時，學期加分先記著但標示待採計，不憑空造出總分。
+  const semesterCounted = baseExact != null && semesterTicks > 0;
+  if (semesterCounted) ledger.countedTicks += semesterTicks;
+  const exactBeforeCap = baseExact == null ? null : baseExact + (semesterCounted ? fromTicks(semesterTicks) : 0);
+  const capped = exactBeforeCap != null && exactBeforeCap > 100;
+  const exactTotal = exactBeforeCap == null ? null : Math.min(100, exactBeforeCap);
+
   return {
     student: { id: student.id, displayName: student.displayName, studentId: student.studentId },
     categories,
-    overall: totalWeight > 0 ? round(weightedTotal / totalWeight) : null,
-    overallExact: totalWeight > 0 ? weightedTotal / totalWeight : null,
+    overall: exactTotal == null ? null : round(exactTotal),
+    overallExact: exactTotal == null ? null : exactTotal,
+    overallBeforeCap: exactBeforeCap == null ? null : round(exactBeforeCap),
+    overallExactBeforeCap: exactBeforeCap,
+    capped,
+    bonusSummary: {
+      total: fromTicks(ledger.countedTicks),
+      semester: semesterCounted ? fromTicks(semesterTicks) : 0,
+      interaction: fromTicks(interactionTicks),
+      assessment: fromTicks(ledger.countedTicks - (semesterCounted ? semesterTicks : 0) - interactionTicks),
+      byCategory: GRADE_CATEGORIES
+        .filter((category) => (ledger.byCategory.get(category) ?? 0) > 0)
+        .map((category) => ({ category, label: CATEGORY_LABELS[category], points: fromTicks(ledger.byCategory.get(category) ?? 0) })),
+      notCounted: ledger.notCounted,
+      recorded: bonuses.length,
+    },
     totalWeight: round(totalWeight),
     missingCount,
     bypassedCount,
     rawExamBelow60,
-    formula: "sum(category_score * configured_weight) / sum(present_category_weight)",
+    formula: "sum(category_score * configured_weight) / sum(present_category_weight) + semester_bonuses，最後封頂 100",
   };
 }
 
