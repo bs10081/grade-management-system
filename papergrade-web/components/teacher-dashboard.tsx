@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/client-api";
 import { useLiveDashboard } from "@/hooks/use-live-dashboard";
 import { Badge } from "@/components/ui/badge";
@@ -287,27 +287,56 @@ export function TeacherDashboard() {
         </Table>
       </section>
 
-      <StudentDetailSheet courseId={courseId} student={detail} onClose={() => setDetailId(null)} />
+      <StudentDetailSheet courseId={courseId} student={detail} onClose={() => setDetailId(null)} onChanged={refresh} />
     </div>
   );
 }
 
 /** 個人明細：分類分解＋加分來源（含未採計原因）＋出缺勤。只在本畫面出現，不影響學生端。 */
-function StudentDetailSheet({ courseId, student, onClose }: {
+function StudentDetailSheet({ courseId, student, onClose, onChanged }: {
   courseId: string;
   student: Dashboard["students"][number] | null;
   onClose: () => void;
+  onChanged: () => void;
 }) {
   const [history, setHistory] = useState<BonusRow[] | null>(null);
   const [error, setError] = useState("");
+  const [revoking, setRevoking] = useState<{ id: string; version: number; reason: string } | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
+  const loadHistory = useCallback(() => {
     if (!student || !courseId) return;
-    setHistory(null); setError("");
     apiFetch<BonusRow[]>(`/api/teacher/bonuses?courseId=${encodeURIComponent(courseId)}&studentUserId=${encodeURIComponent(student.student.id)}`)
       .then(setHistory)
       .catch((reason: Error) => setError(reason.message));
-  }, [courseId, student]);
+  }, [courseId, student?.student.id]);
+
+  // 注意：依賴學生 id 而非整個物件——Dashboard 每 5 秒輪詢會換新物件，
+  // 若依賴物件本身，撤銷表單會在輪詢間隔被重置。
+  useEffect(() => {
+    setHistory(null); setError(""); setRevoking(null);
+    loadHistory();
+  }, [loadHistory]);
+
+  async function confirmRevoke() {
+    if (!revoking) return;
+    if (revoking.reason.trim().length < 3) { setError("撤銷原因至少 3 個字。"); return; }
+    setBusy(true); setError("");
+    try {
+      await apiFetch(`/api/teacher/bonuses/${revoking.id}`, {
+        method: "POST",
+        headers: { "idempotency-key": crypto.randomUUID() },
+        body: JSON.stringify({ expectedVersion: revoking.version, reason: revoking.reason.trim() }),
+      });
+      setRevoking(null);
+      loadHistory();
+      onChanged();
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <Sheet open={Boolean(student)} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -357,6 +386,10 @@ function StudentDetailSheet({ courseId, student, onClose }: {
                         ) : null}
                         {item.status === "revoked" ? <Badge variant="error" size="sm">已撤銷</Badge> : null}
                         {item.pending && item.status === "active" ? <Badge variant="warning" size="sm">待採計</Badge> : null}
+                        {item.status === "active" ? (
+                          <Button size="sm" variant="ghost" type="button" disabled={busy} className="ml-auto"
+                            onClick={() => setRevoking({ id: item.id, version: item.version, reason: "" })}>撤銷</Button>
+                        ) : null}
                       </div>
                       <p className="m-0 mt-1 text-[11px] text-muted-foreground">
                         {item.date}・{item.recordedByName}・{item.reason}
@@ -364,6 +397,20 @@ function StudentDetailSheet({ courseId, student, onClose }: {
                       </p>
                     </div>
                   ))}
+                </div>
+              ) : null}
+              {revoking ? (
+                <div className="grid gap-2 rounded-xl border border-warning bg-warning/10 px-3.5 py-3">
+                  <p className="m-0 text-sm">撤銷這筆加分？該生分數會立即回退（保留歷史與操作人）。</p>
+                  <Field>
+                    <FieldLabel htmlFor="bonus-revoke-reason">撤銷原因（至少 3 字）</FieldLabel>
+                    <Input id="bonus-revoke-reason" value={revoking.reason} aria-label="撤銷原因"
+                      onChange={(event) => setRevoking((current) => current && { ...current, reason: event.target.value })} />
+                  </Field>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="ghost" type="button" onClick={() => setRevoking(null)}>取消</Button>
+                    <Button size="sm" variant="destructive" type="button" disabled={busy || revoking.reason.trim().length < 3} onClick={() => void confirmRevoke()}>確認撤銷</Button>
+                  </div>
                 </div>
               ) : null}
               {student.bonusSummary.notCounted.length ? (

@@ -24,6 +24,7 @@ const ROUTES: { path: string; identities: string[] }[] = [
   { path: "/ta/score-sheet", identities: ["ta"] },
   { path: "/m", identities: ["ta"] },
   { path: "/m/scan", identities: ["ta"] },
+  { path: "/m/classroom", identities: ["ta"] },
   { path: "/m/list", identities: ["ta"] },
   { path: "/m/pack", identities: ["ta"] },
   { path: "/teacher", identities: ["teacher"] },
