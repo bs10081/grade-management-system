@@ -1,4 +1,4 @@
-import type { DatabaseState, Grade, IdempotencyRecord } from "@/lib/domain/types";
+import type { BonusRecord, DatabaseState, Grade, IdempotencyRecord } from "@/lib/domain/types";
 import type { Repository } from "./repository";
 import { makeSeedState } from "./seed";
 
@@ -51,6 +51,12 @@ export class MemoryRepository implements Repository {
     const index = this.database.interactionRecords.findIndex((item) => item.id === record.id);
     if (index >= 0) this.database.interactionRecords[index] = record;
     else this.database.interactionRecords.push(record);
+  }
+  findBonusById(id: string) { return this.database.bonusRecords.find((item) => item.id === id); }
+  saveBonus(record: BonusRecord) {
+    const index = this.database.bonusRecords.findIndex((item) => item.id === record.id);
+    if (index >= 0) this.database.bonusRecords[index] = record;
+    else this.database.bonusRecords.push(record);
   }
   saveExportSnapshot(snapshot: DatabaseState["exportSnapshots"][number]) {
     const index = this.database.exportSnapshots.findIndex((item) => item.id === snapshot.id);

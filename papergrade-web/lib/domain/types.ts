@@ -77,6 +77,8 @@ export interface Grade {
   lockedAt?: string;
 }
 
+export type AttendanceStatus = "active" | "superseded" | "revoked";
+
 export interface AttendanceRecord {
   id: string;
   courseId: string;
@@ -86,6 +88,48 @@ export interface AttendanceRecord {
   note: string;
   recordedBy: string;
   createdAt: string;
+  /**
+   * 有效狀態：同一（課程、學生、上課日期）只有一個 active 事件；
+   * 更正／撤銷保留舊事件（superseded／revoked），不靜默刪除。
+   * 缺省（既有資料）視為 active。
+   */
+  status?: AttendanceStatus;
+  supersededBy?: string;
+  changeReason?: string;
+  changedAt?: string;
+  changedBy?: string;
+}
+
+export type BonusTarget = "semester" | "assessment" | "interaction";
+
+/**
+ * 課堂加分帳本：獨立於 grade 與 interactionRecords。
+ * 原始成績永不被加分覆蓋；加分可撤銷但紀錄保留（status=revoked）。
+ * 指定評量以**紙本尺度**輸入，入帳時換算成系統尺度並保留兩者。
+ */
+export interface BonusRecord {
+  id: string;
+  courseId: string;
+  studentUserId: string;
+  date: string;
+  target: BonusTarget;
+  /** target=assessment 時必填；其他目標必須為空。 */
+  assessmentId?: string;
+  /** 使用者輸入的原始點數（指定評量＝紙本尺度；學期／互動＝系統尺度）。 */
+  pointsPaper: number;
+  /** 入帳時換算後的系統尺度點數（學期／互動與 pointsPaper 相同）。 */
+  pointsSystem: number;
+  /** 入帳當下的評量尺度快照，供 UI 重現換算，不受後續評量改尺度影響。 */
+  paperMaxScore?: number;
+  systemMaxScore?: number;
+  reason: string;
+  status: "active" | "revoked";
+  recordedBy: string;
+  createdAt: string;
+  revokedBy?: string;
+  revokedAt?: string;
+  revokeReason?: string;
+  version: number;
 }
 
 export interface InteractionRecord {
@@ -179,7 +223,7 @@ export interface AuditEvent {
   actorId: string;
   actorName: string;
   action: string;
-  targetType: "grade" | "paper" | "template" | "assessment" | "session" | "discrepancy" | "course" | "attendance" | "category_weight" | "export" | "migration";
+  targetType: "grade" | "paper" | "template" | "assessment" | "session" | "discrepancy" | "course" | "attendance" | "category_weight" | "export" | "migration" | "bonus";
   targetId: string;
   oldValue: unknown;
   newValue: unknown;
@@ -233,6 +277,7 @@ export interface DatabaseState {
   gradeChangeRequests: GradeChangeRequest[];
   attendanceRecords: AttendanceRecord[];
   interactionRecords: InteractionRecord[];
+  bonusRecords: BonusRecord[];
   categoryWeights: CourseCategoryWeight[];
   exportSnapshots: ExportSnapshot[];
   groups: StudentGroup[];

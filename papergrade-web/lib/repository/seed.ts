@@ -110,6 +110,7 @@ export function makeSeedState(): DatabaseState {
     gradeChangeRequests: [],
     attendanceRecords: [],
     interactionRecords: [],
+    bonusRecords: [],
     categoryWeights: [
       {
         id: "weight-management-assignment", courseId: DEMO_COURSE_ID,

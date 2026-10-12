@@ -2,6 +2,7 @@ import type {
   Assessment,
   AttendanceRecord,
   AuditEvent,
+  BonusRecord,
   Course,
   CourseCategoryWeight,
   CourseTemplate,
@@ -33,6 +34,8 @@ export interface Repository {
   saveAssessment(assessment: Assessment): void;
   saveAttendance(record: AttendanceRecord): void;
   saveInteraction(record: DatabaseState["interactionRecords"][number]): void;
+  findBonusById(id: string): BonusRecord | undefined;
+  saveBonus(record: BonusRecord): void;
   saveExportSnapshot(snapshot: DatabaseState["exportSnapshots"][number]): void;
   savePaper(paper: Paper): void;
   appendAudit(event: AuditEvent): void;

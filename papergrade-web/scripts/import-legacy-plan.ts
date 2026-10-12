@@ -83,6 +83,8 @@ export async function loadPlan(filename: string): Promise<{ payload: LegacyPaylo
 
 export function prepareState(payload: LegacyPayload): DatabaseState {
   const state = structuredClone(payload.state);
+  // 舊 plan（加分帳本登場前產生）沒有 bonusRecords：遷移來源沒有加分帳本，補空陣列。
+  if (!Array.isArray(state.bonusRecords)) state.bonusRecords = [];
   if (state.papers.length) throw new Error("legacy plan 不得夾帶明文 paper token");
   for (const course of state.courses) {
     const students = course.memberIds.filter((id) => state.users.find((user) => user.id === id)?.role === "student");

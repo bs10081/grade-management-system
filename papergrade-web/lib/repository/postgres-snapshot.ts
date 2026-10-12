@@ -1,6 +1,7 @@
 import type {
   AuditEvent,
   AttendanceRecord,
+  BonusRecord,
   CourseCategoryWeight,
   CourseTemplate,
   DatabaseState,
@@ -114,7 +115,14 @@ export async function loadDatabaseState(client: SqlClient, keys: TokenProtection
   );
   const attendanceResult = await client.query<Row>(
     `SELECT id, course_id, student_user_id, attendance_date, record_type, note,
-       recorded_by, created_at FROM attendance_records ORDER BY created_at, id`,
+       recorded_by, created_at, status, superseded_by, change_reason, changed_at, changed_by
+     FROM attendance_records ORDER BY created_at, id`,
+  );
+  const bonusResult = await client.query<Row>(
+    `SELECT id, course_id, student_user_id, bonus_date, target, assessment_id,
+       points_paper, points_system, paper_max_score, system_max_score, reason, status,
+       recorded_by, created_at, revoked_by, revoked_at, revoke_reason, version
+     FROM bonus_records ORDER BY created_at, id`,
   );
   const interactionResult = await client.query<Row>(
     `SELECT id, course_id, student_user_id, interaction_date, score, note,
@@ -231,6 +239,27 @@ export async function loadDatabaseState(client: SqlClient, keys: TokenProtection
       id: text(row.id), courseId: text(row.course_id), studentUserId: text(row.student_user_id),
       date: dateOnly(row.attendance_date), recordType: text(row.record_type) as AttendanceRecord["recordType"],
       note: text(row.note), recordedBy: text(row.recorded_by), createdAt: iso(row.created_at),
+      status: text(row.status) as AttendanceRecord["status"],
+      supersededBy: optionalText(row.superseded_by),
+      changeReason: optionalText(row.change_reason),
+      changedAt: row.changed_at == null ? undefined : iso(row.changed_at),
+      changedBy: optionalText(row.changed_by),
+    })),
+    bonusRecords: bonusResult.rows.map((row) => ({
+      id: text(row.id), courseId: text(row.course_id), studentUserId: text(row.student_user_id),
+      date: dateOnly(row.bonus_date),
+      target: text(row.target) as BonusRecord["target"],
+      assessmentId: optionalText(row.assessment_id),
+      pointsPaper: number(row.points_paper), pointsSystem: number(row.points_system),
+      paperMaxScore: optionalNumber(row.paper_max_score),
+      systemMaxScore: optionalNumber(row.system_max_score),
+      reason: text(row.reason),
+      status: text(row.status) as BonusRecord["status"],
+      recordedBy: text(row.recorded_by), createdAt: iso(row.created_at),
+      revokedBy: optionalText(row.revoked_by),
+      revokedAt: row.revoked_at == null ? undefined : iso(row.revoked_at),
+      revokeReason: optionalText(row.revoke_reason),
+      version: number(row.version),
     })),
     interactionRecords: interactionResult.rows.map((row) => ({
       id: text(row.id), courseId: text(row.course_id), studentUserId: text(row.student_user_id),
@@ -337,6 +366,33 @@ async function insertInteraction(client: SqlClient, item: InteractionRecord) {
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
     [item.id, item.courseId, item.studentUserId, item.date, item.score, item.note,
       item.recordedBy, item.createdAt],
+  );
+}
+
+async function insertAttendance(client: SqlClient, item: AttendanceRecord) {
+  await client.query(
+    `INSERT INTO attendance_records
+      (id, course_id, student_user_id, attendance_date, record_type, note, recorded_by, created_at,
+       status, superseded_by, change_reason, changed_at, changed_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [item.id, item.courseId, item.studentUserId, item.date, item.recordType,
+      item.note, item.recordedBy, item.createdAt,
+      item.status ?? "active", item.supersededBy ?? null, item.changeReason ?? null,
+      item.changedAt ?? null, item.changedBy ?? null],
+  );
+}
+
+async function insertBonus(client: SqlClient, item: BonusRecord) {
+  await client.query(
+    `INSERT INTO bonus_records
+      (id, course_id, student_user_id, bonus_date, target, assessment_id, points_paper,
+       points_system, paper_max_score, system_max_score, reason, status, recorded_by,
+       created_at, revoked_by, revoked_at, revoke_reason, version)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+    [item.id, item.courseId, item.studentUserId, item.date, item.target, item.assessmentId ?? null,
+      item.pointsPaper, item.pointsSystem, item.paperMaxScore ?? null, item.systemMaxScore ?? null,
+      item.reason, item.status, item.recordedBy, item.createdAt,
+      item.revokedBy ?? null, item.revokedAt ?? null, item.revokeReason ?? null, item.version],
   );
 }
 
@@ -543,18 +599,47 @@ export async function flushDatabaseState(
   }
   const originalAttendance = byId(original.attendanceRecords);
   for (const item of current.attendanceRecords) {
-    if (originalAttendance.has(item.id)) continue;
-    await client.query(
-      `INSERT INTO attendance_records
-        (id, course_id, student_user_id, attendance_date, record_type, note, recorded_by, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [item.id, item.courseId, item.studentUserId, item.date, item.recordType,
-        item.note, item.recordedBy, item.createdAt],
-    );
+    const before = originalAttendance.get(item.id);
+    if (!before) {
+      await insertAttendance(client, item);
+      continue;
+    }
+    if (changed(before, item)) {
+      // 出缺勤更正／撤銷：舊事件保留，只推進狀態欄位，並以原狀態做樂觀鎖。
+      const result = await client.query(
+        `UPDATE attendance_records SET status = $1, superseded_by = $2, change_reason = $3,
+           changed_at = $4, changed_by = $5
+         WHERE id = $6 AND status IS NOT DISTINCT FROM $7`,
+        [item.status ?? "active", item.supersededBy ?? null, item.changeReason ?? null,
+          item.changedAt ?? null, item.changedBy ?? null, item.id, before.status ?? "active"],
+      );
+      if (affectedRows(result) !== 1) {
+        throw errors.versionConflict({ entity: "attendance", current_status: before.status ?? "active" });
+      }
+    }
   }
   const originalInteractions = byId(original.interactionRecords);
   for (const item of current.interactionRecords) {
     if (!originalInteractions.has(item.id)) await insertInteraction(client, item);
+  }
+  const originalBonuses = byId(original.bonusRecords);
+  for (const item of current.bonusRecords) {
+    const before = originalBonuses.get(item.id);
+    if (!before) {
+      await insertBonus(client, item);
+    } else if (changed(before, item)) {
+      // 加分只允許撤銷（status/revoke_*），點數與尺度快照不可改。
+      const result = await client.query(
+        `UPDATE bonus_records SET status = $1, version = $2, revoked_by = $3,
+           revoked_at = $4, revoke_reason = $5
+         WHERE id = $6 AND version = $7`,
+        [item.status, item.version, item.revokedBy ?? null, item.revokedAt ?? null,
+          item.revokeReason ?? null, item.id, before.version],
+      );
+      if (affectedRows(result) !== 1) {
+        throw errors.versionConflict({ entity: "bonus", current_version: before.version });
+      }
+    }
   }
   const originalExportSnapshots = byId(original.exportSnapshots);
   for (const item of current.exportSnapshots) {
@@ -682,17 +767,14 @@ export async function seedDatabase(
     );
   }
   for (const item of state.attendanceRecords) {
-    await client.query(
-      `INSERT INTO attendance_records
-        (id, course_id, student_user_id, attendance_date, record_type, note, recorded_by, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO NOTHING`,
-      [item.id, item.courseId, item.studentUserId, item.date, item.recordType,
-        item.note, item.recordedBy, item.createdAt],
-    );
+    await insertAttendance(client, item);
   }
   for (const item of state.interactionRecords) {
     const existing = await client.query<Row>("SELECT id FROM interaction_records WHERE id = $1", [item.id]);
     if (existing.rows.length === 0) await insertInteraction(client, item);
+  }
+  for (const item of state.bonusRecords) {
+    await insertBonus(client, item);
   }
   for (const item of state.exportSnapshots) {
     const existing = await client.query<Row>("SELECT id FROM export_snapshots WHERE id = $1", [item.id]);
