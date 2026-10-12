@@ -212,8 +212,8 @@ test.describe("classroom operations", () => {
     const errors = watchErrors(page);
     const response = await page.goto("/m/classroom", { waitUntil: "networkidle" });
     expect(response?.status(), "/m/classroom HTTP").toBeLessThan(400);
-    await expect(page.getByRole("button", { name: "出缺勤" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "加分" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "出缺勤", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "加分", exact: true })).toBeVisible();
     expect(errors, "console errors").toEqual([]);
   });
 });
@@ -227,8 +227,8 @@ test.describe("classroom operations (mobile viewport)", () => {
     const errors = watchErrors(page);
     const response = await page.goto("/m/classroom", { waitUntil: "networkidle" });
     expect(response?.status(), "/m/classroom HTTP").toBeLessThan(400);
-    await expect(page.getByRole("button", { name: "出缺勤" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "加分" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "出缺勤", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "加分", exact: true })).toBeVisible();
     expect(errors, "console errors").toEqual([]);
   });
 });
