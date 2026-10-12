@@ -276,6 +276,25 @@ export function revokeAttendance(
   return { record: revoked, idempotentReplay: false };
 }
 
+/** 該生出缺勤摘要（只數 active 事件；撤銷／被取代不計）。供 Dashboard 與名單用。 */
+export function attendanceSummaryForStudent(repo: Repository, courseId: string, studentUserId: string) {
+  const active = repo.state().attendanceRecords.filter((item) =>
+    item.courseId === courseId && item.studentUserId === studentUserId && isAttendanceActive(item));
+  const countOf = (type: AttendanceRecord["recordType"]) =>
+    active.filter((item) => item.recordType === type).length;
+  const dates = active.map((item) => item.date).sort();
+  return {
+    absent: countOf("absent"),
+    late: countOf("late"),
+    leave: countOf("leave"),
+    events: active.length,
+    lastDate: dates.at(-1) ?? null,
+    ambiguousDates: [...new Set(active.map((item) => item.date))]
+      .filter((date) => active.filter((item) => item.date === date).length > 1)
+      .sort(),
+  };
+}
+
 /** 該日上課名單：有效狀態 + 歧義清單 + 未判定人數（沒掃到的人不變）。 */
 export function listAttendanceForDate(repo: Repository, actor: User, courseId: string, date: string) {
   const course = staffCourse(repo, actor, courseId);

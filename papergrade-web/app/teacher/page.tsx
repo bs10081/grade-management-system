@@ -13,7 +13,7 @@ export default async function TeacherPage() {
     <ConsoleShell
       role={role}
       eyebrow="COURSE INTELLIGENCE"
-      title="管理學 · 學習風險總覽"
+      title="學習風險總覽"
       actions={
         <>
           <Button variant="outline" render={<Link href="/audit" />}>稽核紀錄</Button>

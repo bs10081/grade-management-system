@@ -4,6 +4,7 @@ import { requireStaff } from "@/lib/auth";
 import { errors } from "./errors";
 import { resolveEffectiveGrade } from "./academic-policy-service";
 import { calculateStudentCourseGrade } from "./course-grade-service";
+import { attendanceSummaryForStudent } from "./attendance-service";
 
 export function getTeacherDashboard(repo: Repository, actor: User, courseId: string) {
   requireStaff(actor);
@@ -59,6 +60,10 @@ export function getTeacherDashboard(repo: Repository, actor: User, courseId: str
     return {
       student: { id: student.id, displayName: student.displayName, studentId: student.studentId },
       overall,
+      overallBeforeCap: calculated.overallBeforeCap,
+      capped: calculated.capped,
+      bonusSummary: calculated.bonusSummary,
+      attendance: attendanceSummaryForStudent(repo, course.id, student.id),
       missingCount,
       bypassedCount,
       discrepancyCount,
@@ -78,6 +83,8 @@ export function getTeacherDashboard(repo: Repository, actor: User, courseId: str
 
   return {
     course: { id: course.id, name: course.name, term: course.term },
+    // 伺服器計算時間：Dashboard 自動刷新靠它判斷資料新舊，不能由客戶端自行填。
+    calculatedAt: new Date().toISOString(),
     assessmentCount: assessments.length,
     formula: "分類內依評量權重平均；總成績以實際存在分類的權重總和為分母。",
     summary: {
