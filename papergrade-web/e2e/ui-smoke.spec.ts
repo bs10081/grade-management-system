@@ -71,6 +71,26 @@ for (const identity of IDENTITIES) {
 }
 
 /**
+ * F2 守門：/ta/score-sheet footer 的課程名來自 repository（demo seed 的實際課程），
+ * 不是寫死在 page 原始碼裡。改名後會跟著變的動態性由 tests/score-sheet-footer.test.ts 覆蓋。
+ */
+test.describe("score-sheet footer 動態課程名", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test.beforeEach(async ({ context }) => {
+    await context.addCookies([
+      { name: "papergrade_demo_session", value: "ssn_9Vz4bM2tQ6kF", url: "http://127.0.0.1:3100" },
+    ]);
+  });
+
+  test("footer 顯示目前課程的實際名稱", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto("/ta/score-sheet", { waitUntil: "networkidle" });
+    await expect(page.locator(".score-sheet-page > footer")).toContainText("PaperGrade · 管理學");
+    expect(errors, "console errors").toEqual([]);
+  });
+});
+
+/**
  * 手機導覽統一模型（≤680px）：`/m` 與控制台都是「頂部 hamburger → 左側 drawer」，
  * 不再有底部 tab bar / 頂部橫列兩種擺法。掃描登分在手機指向相機版 /m/scan，
  * 掃描槍收進「進階」群。
