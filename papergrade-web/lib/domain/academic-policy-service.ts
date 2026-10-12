@@ -28,9 +28,11 @@ export function isLeaveBypassed(
   assessment: Assessment,
 ): boolean {
   if (!assessment.lessonDate || !["worksheet", "assignment"].includes(assessment.category)) return false;
+  // 只有「有效」請假才免計：撤銷／被取代的 leave 事件不再免計（撤銷假單後重新採計）。
   return repo.state().attendanceRecords.some((item) =>
     item.courseId === assessment.courseId && item.studentUserId === studentUserId &&
-    item.date === assessment.lessonDate && item.recordType === "leave");
+    item.date === assessment.lessonDate && item.recordType === "leave" &&
+    (item.status ?? "active") === "active");
 }
 
 function validGradeCandidate(repo: Repository, studentUserId: string, assessment: Assessment) {
