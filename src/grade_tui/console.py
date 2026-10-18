@@ -327,7 +327,11 @@ class ConsoleGradeSystem:
                     student.id
                 )
 
-                week_info = f"第 {interaction.week_number} 週，" if interaction.week_number else ""
+                if interaction.week_number:
+                    week_info = f"第 {interaction.week_number} 週，"
+                else:
+                    week_info = ""
+                    print("⚠ 此日期不在學期週次範圍，不會顯示於週次記錄")
                 print(f"✓ {student.name} 加 {score:+.1f} 分 ({week_info}總計: {total:.1f})\n")
                 self.audit_service.log(
                     self.current_user_id, "INSERT", "daily_interactions", interaction.id,
@@ -339,7 +343,7 @@ class ConsoleGradeSystem:
     def _attendance_mode(self):
         """出缺席登記模式"""
         print("\n" + "="*50)
-        print("登記缺席/遲到")
+        print("登記出缺席 / 請假")
         print("="*50)
 
         # 取得目前週次
@@ -349,8 +353,9 @@ class ConsoleGradeSystem:
 
         # 選擇記錄類型
         print("\n記錄類型:")
-        print("1. 缺席")
+        print("1. 缺席（曠課，仍計 0 分）")
         print("2. 遲到")
+        print("3. 請假（bypass 當日學習單）")
         print("0. 返回")
 
         choice = input("\n請選擇: ").strip()
@@ -363,11 +368,25 @@ class ConsoleGradeSystem:
         elif choice == "2":
             record_type = "late"
             type_name = "遲到"
+        elif choice == "3":
+            record_type = "leave"
+            type_name = "請假"
         else:
             print("無效的選擇")
             return
 
-        print(f"\n=== 登記{type_name} ===")
+        # 登記日期（請假須對應到學習單的「上課日期」，故允許指定過去日期）
+        date_input = input("\n登記日期 (YYYY-MM-DD，預設今天): ").strip()
+        if date_input:
+            try:
+                record_date = date.fromisoformat(date_input)
+            except ValueError:
+                print("無效的日期格式")
+                return
+        else:
+            record_date = date.today()
+
+        print(f"\n=== 登記{type_name}（{record_date.isoformat()}）===")
         print("輸入學號進行登記（輸入 0 結束）\n")
 
         while True:
@@ -392,7 +411,7 @@ class ConsoleGradeSystem:
                 record = self.grade_service.add_attendance_record(
                     class_id=self.current_class_id,
                     student_id=student.id,
-                    date=date.today(),
+                    date=record_date,
                     record_type=record_type,
                     recorded_by=self.current_user_id,
                     note=note
@@ -463,9 +482,25 @@ class ConsoleGradeSystem:
             print("無效的輸入")
 
     def _create_assignment(self):
-        """建立新作業"""
-        print("\n建立新作業")
-        name = input("作業名稱: ").strip()
+        """建立新作業 / 學習單"""
+        print("\n建立新項目")
+
+        # 選擇類別
+        print("類別:")
+        print("1. 作業")
+        print("2. 學習單")
+        cat_choice = input("請選擇 (預設 1): ").strip() or "1"
+        if cat_choice == "1":
+            category = "assignment"
+            type_label = "作業"
+        elif cat_choice == "2":
+            category = "worksheet"
+            type_label = "學習單"
+        else:
+            print("無效的選擇")
+            return
+
+        name = input(f"{type_label}名稱: ").strip()
         if not name:
             print("名稱不可為空")
             return
@@ -493,6 +528,21 @@ class ConsoleGradeSystem:
                 print("無效的日期格式")
                 return
 
+        # 學習單：詢問上課日期（請假 bypass 用）
+        lesson_date = None
+        if category == "worksheet":
+            lesson_date_input = input(
+                "上課日期 (YYYY-MM-DD，學生當日請假則 bypass 該份；可略過): "
+            ).strip()
+            if lesson_date_input:
+                try:
+                    lesson_date = date.fromisoformat(lesson_date_input)
+                except ValueError:
+                    print("無效的日期格式")
+                    return
+            else:
+                print("⚠ 未設定上課日期，此學習單將無法套用請假 bypass")
+
         description = input("說明 (可略過): ").strip() or None
 
         try:
@@ -502,9 +552,16 @@ class ConsoleGradeSystem:
                 max_score=max_score,
                 weight=weight,
                 due_date=due_date,
-                description=description
+                description=description,
+                category=category,
+                lesson_date=lesson_date
             )
-            print(f"✓ 作業「{assignment.name}」建立成功")
+            print(f"✓ {type_label}「{assignment.name}」建立成功")
+            self.audit_service.log(
+                self.current_user_id, "INSERT", "assignments", assignment.id,
+                note=f"建立{type_label}「{assignment.name}」"
+                     f"(滿分 {assignment.max_score:g}, 權重 {assignment.weight:g})",
+            )
         except Exception as e:
             print(f"✗ 建立失敗: {e}")
 
@@ -672,6 +729,10 @@ class ConsoleGradeSystem:
                 description=description
             )
             print(f"✓ {exam.name} 建立成功")
+            self.audit_service.log(
+                self.current_user_id, "INSERT", "exams", exam.id,
+                note=f"建立考試「{exam.name}」({exam.exam_type}, 滿分 {exam.max_score:g})",
+            )
         except Exception as e:
             print(f"✗ 建立失敗: {e}")
 
@@ -815,10 +876,16 @@ class ConsoleGradeSystem:
         # 儲存權重
         try:
             for cat, weight in new_weights.items():
-                self.grade_service.set_grade_weight(
+                gw = self.grade_service.set_grade_weight(
                     class_id=self.current_class_id,
                     category=cat,
                     weight=weight
+                )
+                self.audit_service.log(
+                    self.current_user_id, "UPDATE", "grade_weights", gw.id,
+                    note=f"調整「{cat}」權重 {weights.get(cat, 0.0):g} → {weight:g}",
+                    old_value={"category": cat, "weight": weights.get(cat)},
+                    new_value={"category": cat, "weight": weight},
                 )
             print("\n✓ 權重設定完成")
         except Exception as e:

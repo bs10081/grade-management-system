@@ -1,0 +1,137 @@
+/*
+ * styles.css — PaperGrade Demo
+ * Intentionally plain: this MVP proves the workflow, not the visual design.
+ * Tokens below are aligned with the papergrade-web design system
+ * (coss ui semantic palette: paper/green/mint/danger/watch) so the scanner
+ * and the web app read as one product. Two things here ARE
+ * load-bearing, not decoration:
+ *   - .qr quiet zone + black-on-white (spec §5.1/§5.3 scan reliability)
+ *   - @media print A4 label sheet (Should-have #4)
+ */
+:root {
+  --bg: #fafafa;          /* coss neutral-50 */
+  --card: #ffffff;
+  --ink: #262626;         /* neutral-800 */
+  --muted: #737373;       /* neutral-500 */
+  --line: #e5e5e5;        /* neutral-200 */
+  --brand: #116149;       /* 品牌綠 accent */
+  --ok: #116149;          /* success */
+  --warn: #ad6a13;        /* warning */
+  --bad: #b43c35;         /* destructive */
+  --soft: #e6f4ec;        /* mint accent */
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+header { padding: 20px; background: var(--ink); color: #fff; }
+header h1 { margin: 0 0 6px; font-size: 24px; }
+header p { margin: 0; color: #d1d5db; }
+#statLine { display: block; margin-top: 10px; font-size: 13px; color: #9aa6b2; }
+
+main { max-width: 1180px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; box-shadow: 0 2px 8px rgba(16,24,40,.04); }
+.span-4 { grid-column: span 4; }
+.span-5 { grid-column: span 5; }
+.span-7 { grid-column: span 7; }
+.span-8 { grid-column: span 8; }
+.span-12 { grid-column: span 12; }
+
+h2 { margin: 0 0 12px; font-size: 18px; }
+h3 { margin: 14px 0 8px; font-size: 15px; }
+p { line-height: 1.6; }
+
+button, input, select { font: inherit; }
+button { border: 0; background: var(--brand); color: #fff; padding: 10px 14px; border-radius: 10px; cursor: pointer; font-weight: 650; }
+button.secondary { background: #2b3a34; }
+button.ghost { background: #eceae1; color: #15231f; }
+button.danger { background: var(--bad); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+input, select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.row.spread { justify-content: space-between; }
+.mt { margin-top: 12px; }
+.muted { color: var(--muted); }
+
+.pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 4px 9px; font-size: 12px; background: #fff; }
+.pill.ok { color: var(--ok); border-color: #b9d7c8; background: #edf8f2; }
+.pill.warn { color: var(--warn); border-color: #eadab8; background: #fff6e7; }
+.pill.bad { color: var(--bad); border-color: #e8c8c4; background: #fff2f0; }
+
+/* ---- label sheet ---- */
+.labels { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.label-card { border: 1px dashed #98a2b3; border-radius: 12px; padding: 10px; display: grid; grid-template-columns: 96px 1fr; gap: 10px; min-height: 120px; background: #fff; break-inside: avoid; }
+/* The QR box is white with no border so the 4-module quiet zone is real. */
+.qr { width: 90px; height: 90px; display: grid; place-items: center; background: #fff; }
+.qr svg { width: 90px; height: 90px; display: block; }
+.label-body { min-width: 0; }
+.label-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.label-course { font-weight: 800; font-size: 12px; letter-spacing: .02em; }
+.stack-badge { font-size: 12px; font-weight: 800; white-space: nowrap; }
+.stack-shape { margin-right: 3px; }
+.label-name { font-size: 15px; margin: 4px 0 2px; }
+.label-assess { font-size: 12px; }
+.label-foot { color: var(--muted); font-size: 10px; margin-top: 4px; }
+.token { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 800; letter-spacing: .05em; }
+
+/* ---- scanner ---- */
+.scan-box { position: relative; }
+video { width: 100%; max-height: 420px; background: #000; border-radius: 12px; }
+canvas { display: none; }
+#cameraSelect { margin-top: 10px; }
+.status { padding: 10px 12px; border-radius: 10px; background: #eceae1; margin-top: 10px; }
+.status.ok { background: #edf8f2; color: var(--ok); }
+.status.warn { background: #fff6e7; color: var(--warn); }
+.status.bad { background: #fff2f0; color: var(--bad); }
+
+/* ---- recent scans ---- */
+#recentList { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+#recentList li { display: flex; gap: 8px; align-items: center; }
+
+/* ---- grade panel ---- */
+.grade-panel { background: var(--soft); border: 1px solid #b9d7c8; border-radius: 12px; padding: 14px; }
+.gp-name { font-size: 20px; font-weight: 800; margin: 10px 0 2px; }
+.gp-meta { display: flex; gap: 16px; flex-wrap: wrap; margin: 8px 0; font-size: 14px; }
+
+/* ---- manifest table ---- */
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; }
+th { color: var(--muted); font-weight: 700; }
+tbody tr:hover { background: #f5f5f5; }
+.score-cell { font-weight: 700; }
+
+.demo-helpers { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+
+/* ---- PDF overlay ---- */
+.ov-info { margin-top: 10px; font-size: 13px; }
+.ov-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.chk { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: 13px; margin: 0; }
+.chk input { width: auto; }
+.ov-preview { width: 100%; height: 360px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+input[type="file"] { width: auto; padding: 8px; }
+
+.print-note { display: none; }
+
+@media (max-width: 860px) {
+  .span-4, .span-5, .span-7, .span-8 { grid-column: span 12; }
+  main { padding: 12px; }
+}
+
+/* ---- A4 label-sheet print (Should-have #4) ---- */
+@media print {
+  body { background: #fff; }
+  header, .no-print, .card:not(.printable) { display: none !important; }
+  main { max-width: none; padding: 0; gap: 0; }
+  .printable { border: 0; box-shadow: none; padding: 0; }
+  .print-note { display: block; font-size: 12px; margin-bottom: 8px; }
+  .labels { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .label-card { border: 1px solid #111; min-height: 105px; }
+  /* never let the printer scale the QR below its safe size */
+  .qr, .qr svg { width: 24mm; height: 24mm; }
+}

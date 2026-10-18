@@ -1,0 +1,136 @@
+name: CI
+
+on:
+  push:
+    branches: [main, papergrade-mvp]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python 測試（成績系統）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: uv venv && uv pip install -e ".[dev]"
+      - run: uv run python -m pytest -q
+
+  python-lint:
+    # 基線尚未清理（ruff 147 findings / black 26 files）：先 advisory，
+    # 設計系統收尾清基線後移除 continue-on-error 轉 hard gate。
+    name: Python lint（advisory）
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: uv venv && uv pip install -e ".[dev]"
+      - run: uv run ruff check src tests scripts
+      - run: uv run black --check src tests scripts
+
+  web:
+    name: Web 型別／單元／build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: papergrade-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: papergrade-web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  postgres-integration:
+    name: PostgreSQL migration 驗證
+    runs-on: ubuntu-latest
+    needs: web
+    defaults:
+      run:
+        working-directory: papergrade-web
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: papergrade
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: papergrade
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U papergrade"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://papergrade:ci-only-password@localhost:5432/papergrade
+      # CI 專用假金鑰（32-byte hex）：只有正式環境才需要保護。
+      PAPERGRADE_TOKEN_ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      PAPERGRADE_TOKEN_LOOKUP_KEY: "1111111111111111111111111111111111111111111111111111111111111111"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: papergrade-web/package-lock.json
+      - run: npm ci
+      - run: npm run db:migrate
+      - run: npm run db:verify
+
+  token-parity:
+    name: 紙本 token 契約
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Python 端固定向量（tests/test_papergrade_tokens.py）守 mint 契約；
+      # TS 端固定向量由 web job 的 vitest（tests/token.test.ts）守；
+      # 這裡補 papergrade-demo/app.js 的語法閘門（zero-build，無法 import 測試）。
+      - run: node --check papergrade-demo/app.js
+      - run: uv venv && uv pip install -e ".[dev]"
+      - run: uv run python -m pytest tests/test_papergrade_tokens.py -q --no-cov
+
+  ui-smoke:
+    name: UI smoke（全路由 × 四身分）
+    runs-on: ubuntu-latest
+    needs: web
+    defaults:
+      run:
+        working-directory: papergrade-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: papergrade-web/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

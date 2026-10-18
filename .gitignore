@@ -11,7 +11,9 @@ downloads/
 eggs/
 .eggs/
 lib/
-lib64/
+# papergrade-web/lib/ 是 Next.js 的原始程式碼，不是 Python 建置產物；
+# 上面那條 `lib/` 會把整棵樹一起排除了。
+!papergrade-web/lib/
 parts/
 sdist/
 var/
@@ -19,6 +21,9 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+
+# 真實學生個資（SQLite + 時間戳備份）；絕不進版控。
+data/
 
 # Virtual environments
 venv/
@@ -60,3 +65,10 @@ output/
 
 # SMTP 帳密（絕不進版控）
 .env
+
+# PaperGrade 課堂產出（含學生名單 PII，不入版控）
+papergrade-demo/papergrade-session_*.json
+papergrade-demo/worksheet_*.pdf
+papergrade-demo/*學習單*.pdf
+papergrade-demo/stack_signs_*.pdf
+papergrade-demo/group_lookup_*.pdf

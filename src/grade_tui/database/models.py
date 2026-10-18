@@ -95,6 +95,7 @@ class Assignment:
     description: Optional[str]
     created_at: datetime
     category: str = 'assignment'  # 'assignment' 作業 / 'worksheet' 學習單
+    lesson_date: Optional[date] = None  # 上課日期（學習單用：當日請假則 bypass 該份）
 
 
 @dataclass(frozen=True)
@@ -159,7 +160,7 @@ class AttendanceRecord:
     class_id: int
     student_id: int
     date: date
-    record_type: str  # 'absent' or 'late'
+    record_type: str  # 'absent'（曠課） / 'late'（遲到） / 'leave'（請假）
     week_number: Optional[int]
     note: Optional[str]
     recorded_by: int
@@ -202,6 +203,8 @@ class StudentGradeSummary:
         """
         計算學期總成績（系統中唯一的總成績公式）
 
+        各成分以百分制計入；課堂互動為累加點數，計入前封顶 100。
+
         Args:
             weights: 權重字典 {'interaction': 10, 'assignment': 30, ...}
 
@@ -222,6 +225,10 @@ class StudentGradeSummary:
         for category, score in components.items():
             if score is None:
                 continue
+            # 課堂互動是累加點數、以 0-100 量綱計入；封顶 100，
+            # 避免整學期超額加分把該成分推過 100 而讓總分超過 100。
+            if category == "interaction":
+                score = min(score, 100.0)
             weight = weights.get(category, 0.0)
             total += score * weight
             total_weight += weight

@@ -1,0 +1,73 @@
+name: papergrade
+
+services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: papergrade
+      POSTGRES_USER: papergrade
+      POSTGRES_PASSWORD: ${PAPERGRADE_DB_PASSWORD:?Set PAPERGRADE_DB_PASSWORD}
+    volumes:
+      - papergrade-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U papergrade -d papergrade"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    build: .
+    command: ["npm", "run", "db:migrate"]
+    environment: &app-environment
+      DATABASE_URL: postgresql://papergrade:${PAPERGRADE_DB_PASSWORD}@database:5432/papergrade
+      PAPERGRADE_REPOSITORY: postgres
+      PAPERGRADE_TOKEN_ENCRYPTION_KEY: ${PAPERGRADE_TOKEN_ENCRYPTION_KEY:?Set PAPERGRADE_TOKEN_ENCRYPTION_KEY}
+      PAPERGRADE_TOKEN_LOOKUP_KEY: ${PAPERGRADE_TOKEN_LOOKUP_KEY:?Set PAPERGRADE_TOKEN_LOOKUP_KEY}
+      PAPERGRADE_AUTH_MODE: ${PAPERGRADE_AUTH_MODE:-oidc}
+      PAPERGRADE_BASE_URL: ${PAPERGRADE_BASE_URL:-http://127.0.0.1:3000/}
+      # 站內導向與 cookie 以請求的 Host 為基準；Host 一定要在白名單內（不含 port 即可）。
+      PAPERGRADE_ALLOWED_HOSTS: ${PAPERGRADE_ALLOWED_HOSTS:-127.0.0.1,localhost}
+      PAPERGRADE_OIDC_ISSUER: ${PAPERGRADE_OIDC_ISSUER:-}
+      PAPERGRADE_OIDC_CLIENT_ID: ${PAPERGRADE_OIDC_CLIENT_ID:-}
+      PAPERGRADE_OIDC_CLIENT_SECRET: ${PAPERGRADE_OIDC_CLIENT_SECRET:-}
+      PAPERGRADE_SESSION_SECRET: ${PAPERGRADE_SESSION_SECRET:-}
+      PAPERGRADE_ALLOW_DEMO_AUTH: ${PAPERGRADE_ALLOW_DEMO_AUTH:-0}
+      PAPERGRADE_TRUST_PROXY: ${PAPERGRADE_TRUST_PROXY:-0}
+    depends_on:
+      database:
+        condition: service_healthy
+    restart: "no"
+
+  seed-demo:
+    build: .
+    profiles: ["demo-seed"]
+    command: ["npm", "run", "db:seed"]
+    environment:
+      <<: *app-environment
+      PAPERGRADE_ALLOW_DEMO_SEED: "1"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  web:
+    build: .
+    environment:
+      <<: *app-environment
+    ports:
+      # `npm start` = `next start -p 3100`（package.json:8）；容器內一律 3100。
+      - "${PAPERGRADE_PORT:-3000}:3100"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/api/health/ready').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  papergrade-db:

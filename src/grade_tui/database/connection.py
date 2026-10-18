@@ -168,6 +168,9 @@ class DatabaseConnection:
             ("006_add_assignment_category", self._apply_migration_006_add_assignment_category),
             ("007_expand_grade_weight_categories", self._apply_migration_007_expand_grade_weight_categories),
             ("009_add_email_version", self._apply_migration_009_add_email_version),
+            ("010_add_assignment_lesson_date", self._apply_migration_010_add_assignment_lesson_date),
+            ("011_add_attendance_leave_type", self._apply_migration_011_add_attendance_leave_type),
+            ("012_add_student_notes", self._apply_migration_012_add_student_notes),
         )
 
     def _apply_migration_001_add_semester_config(self) -> None:
@@ -424,6 +427,77 @@ class DatabaseConnection:
             self.execute(
                 "ALTER TABLE email_log ADD COLUMN version INTEGER NOT NULL DEFAULT 1"
             )
+
+    def _apply_migration_010_add_assignment_lesson_date(self) -> None:
+        """assignments 加 lesson_date 上課日期欄位（學習單請假 bypass 用）。"""
+        if not self._column_exists("assignments", "lesson_date"):
+            self.execute("ALTER TABLE assignments ADD COLUMN lesson_date DATE")
+
+    def _apply_migration_011_add_attendance_leave_type(self) -> None:
+        """擴充 attendance_records.record_type 允許 'leave'（請假）。
+
+        SQLite 無法原地修改 CHECK，需重建資料表。attendance_records 沒有任何
+        inbound 外鍵（沒有子表 cascade），故重建可安全置於一般交易內（同 007）。
+        """
+        row = self.fetchone(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='attendance_records'"
+        )
+        if row and row["sql"] and "'leave'" in row["sql"]:
+            return  # 已是新版 CHECK（含 leave）
+
+        self.execute(
+            """
+            CREATE TABLE attendance_records_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                class_id INTEGER NOT NULL,
+                student_id INTEGER NOT NULL,
+                date DATE NOT NULL,
+                record_type TEXT NOT NULL CHECK(record_type IN ('absent', 'late', 'leave')),
+                week_number INTEGER,
+                note TEXT,
+                recorded_by INTEGER NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+                FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+                FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE RESTRICT,
+                UNIQUE(class_id, student_id, date, record_type)
+            )
+            """
+        )
+        self.execute(
+            """
+            INSERT INTO attendance_records_new
+                (id, class_id, student_id, date, record_type, week_number, note, recorded_by, created_at)
+            SELECT id, class_id, student_id, date, record_type, week_number, note, recorded_by, created_at
+            FROM attendance_records
+            """
+        )
+        self.execute("DROP TABLE attendance_records")
+        self.execute("ALTER TABLE attendance_records_new RENAME TO attendance_records")
+        # 重建索引（DROP TABLE 會一併刪除其索引）
+        self.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_attendance_student_date
+                ON attendance_records(student_id, date)
+            """
+        )
+        self.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_attendance_week
+                ON attendance_records(class_id, week_number)
+            """
+        )
+
+    def _apply_migration_012_add_student_notes(self) -> None:
+        """students 加 notes 備註欄位（紙本學習單掃描後才顯示，不印在 PDF）。
+
+        此欄位原先由 scripts/import_la_roster.py 直接 ALTER 加上去，未納入
+        schema.sql 與 migration，導致全新初始化的 DB 缺少它、
+        scripts/generate_la_worksheet.py 的 coalesce(s.notes,'') 會失敗。
+        補一個冪等 handler，讓既有 DB 與新 DB 都具備此欄位。
+        """
+        if not self._column_exists("students", "notes"):
+            self.execute("ALTER TABLE students ADD COLUMN notes TEXT")
 
     def _is_migration_applied(self, version: str) -> bool:
         """檢查 migration 是否已被記錄。"""

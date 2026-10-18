@@ -200,6 +200,21 @@ def test_category_without_items_excluded_from_total(grade_service):
     assert summary.total_score == pytest.approx(80.0)
 
 
+def test_interaction_score_capped_at_100_in_total(grade_service):
+    """課堂互動累加點數超過 100 → 摘要保留原始點數，但計入總成績時封顶 100"""
+    from datetime import date
+
+    grade_service.set_grade_weight(1, "interaction", 100.0)
+
+    grade_service.add_daily_interaction(1, 1, 90.0, 1, date(2026, 3, 3))
+    grade_service.add_daily_interaction(1, 1, 60.0, 1, date(2026, 3, 4))  # 合計 150
+
+    weights = grade_service.get_class_weights(1)
+    summary = grade_service.get_student_grade_summary(1, 1)
+    assert summary.interaction_score == pytest.approx(150.0)  # 原始點數不變
+    assert summary.with_total(weights).total_score == pytest.approx(100.0)  # 封顶後計入
+
+
 def test_exam_percentage_normalized_in_summary(grade_service):
     """非百分制考試（滿分 120）在摘要中換算為百分制"""
     _set_default_weights(grade_service)

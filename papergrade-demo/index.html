@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PaperGrade Demo MVP</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <h1>PaperGrade Demo MVP</h1>
+    <p>緊急貼標 → QR label sheet → 瀏覽器相機連續掃描 → 掃到即登分 → manifest 匯出</p>
+    <span id="statLine">載入中…</span>
+  </header>
+
+  <main>
+    <!-- 1. Assessment + design notes -->
+    <section class="grid">
+      <div class="card span-4 no-print">
+        <h2>1. Demo Assessment</h2>
+        <p class="muted" style="margin-top:0;">
+          情境：老師上課前才丟一份臨時學習單。助教用
+          <b>Emergency Label Mode</b> 產生 QR 貼標，不動老師原始檔，掃描即可登分。
+          評量內容固定在 <span class="token">data.js</span>（locked assessment）。
+        </p>
+        <div class="row mt">
+          <button id="regenBtn" class="secondary">重新產生 Paper Set</button>
+          <button id="resetBtn" class="ghost">清除全部成績</button>
+        </div>
+        <p class="muted" style="font-size:12px;">
+          QR payload 只放 <span class="token">PGD:&lt;token&gt;</span>，不含姓名 / 學號等個資。
+          掃描只接受本評量的 PGD token，其他一律忽略或警告。
+        </p>
+      </div>
+
+      <div class="card span-8 no-print">
+        <h2>設計重點</h2>
+        <div class="row">
+          <span class="pill ok">getUserMedia 串流掃描</span>
+          <span class="pill ok">jsQR 逐格解碼（非拍照）</span>
+          <span class="pill ok">人眼 token fallback</span>
+          <span class="pill ok">locked assessment</span>
+          <span class="pill ok">manifest CSV（spec §12.8）</span>
+          <span class="pill warn">純前端 demo · 不寫 DB</span>
+        </div>
+        <p>
+          流程：<b>產生 label sheet</b> → 用螢幕上的 QR 或列印後測試 →
+          <b>開啟相機 stream</b> → 掃到 token → 分數欄自動 focus →
+          <b>Enter 儲存</b>。相機不可用時可手動輸入 token。
+          正常流程不打斷，只有重複登分 / 非本評量 token 時才提示。
+        </p>
+        <p class="muted" style="font-size:12px;">
+          紙本分堆 A–F 同時用「文字代號 + 形狀」標示（spec §6.2），黑白影印也分得出來。
+        </p>
+      </div>
+    </section>
+
+    <!-- 1b. Session loader（真實課堂：載入產生器的 session 檔） -->
+    <section class="grid">
+      <div class="card span-12 no-print">
+        <h2>1b. 載入課堂 Session（線性代數學習單）</h2>
+        <p class="muted" style="margin-top:0;font-size:12px;">
+          用 <span class="token">scripts/generate_la_worksheet.py</span> 產生學習單時會一併輸出
+          <span class="token">papergrade-session_&lt;日期&gt;.json</span>。
+          載入後掃描器只接受<b>該場評量</b>的 token（locked mode），成績存在該評量自己的命名空間，
+          不會動到管理學。也可用網址參數自動載入：
+          <span class="token">?session=&lt;path&gt;</span>。
+        </p>
+        <div class="row mt">
+          <input type="file" id="sessionFile" accept=".json,application/json" style="flex:1;min-width:240px;" />
+          <button id="loadSessionBtn">載入 Session</button>
+          <button id="backToDemoBtn" class="ghost">回到 Demo 評量</button>
+        </div>
+        <div id="sessionStatus" class="status">尚未載入 session（目前為內建 Demo 評量）。</div>
+      </div>
+    </section>
+
+    <!-- 2. Scanner + grade entry -->
+    <section class="grid">
+      <div class="card span-7 no-print">
+        <h2>2. Stream Scanner</h2>
+        <div class="row">
+          <button id="startScanBtn">開啟相機串流</button>
+          <button id="stopScanBtn" class="secondary" disabled>停止相機</button>
+        </div>
+        <select id="cameraSelect" hidden aria-label="選擇相機"></select>
+        <div class="scan-box mt">
+          <!-- playsinline (+ webkit-playsinline for old iOS) + muted + autoplay:
+               iOS Safari needs these to render the stream inline without forced
+               fullscreen. Camera also requires a secure context (HTTPS/localhost). -->
+          <video id="video" playsinline webkit-playsinline muted autoplay></video>
+          <canvas id="scanCanvas"></canvas>
+        </div>
+        <div id="scanStatus" class="status">尚未開啟掃描。iOS / Android / 桌機請允許 camera permission。</div>
+
+        <h3>手動 token fallback</h3>
+        <div class="row">
+          <input id="manualToken" placeholder="例如 P8F-3K2-Q 或 PGD:P8F3K2Q" style="flex:1; min-width:240px;" />
+          <button id="manualResolveBtn">手動解析</button>
+        </div>
+
+        <div class="demo-helpers no-print">
+          <span class="muted" style="font-size:12px;">沒有印表機也能測 locked mode：</span>
+          <div class="row mt">
+            <button id="foreignBtn" class="ghost">模擬掃到「其他評量」token</button>
+            <button id="nonPgBtn" class="ghost">模擬掃到非 PaperGrade QR</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card span-5 no-print">
+        <h2>3. Grade Entry</h2>
+        <div id="gradePanel" class="grade-panel">
+          <p class="muted">尚未掃描 paper token。掃描或手動輸入即可開始登分。</p>
+        </div>
+        <h3>最近掃描</h3>
+        <ul id="recentList"><li class="muted">尚無掃描紀錄</li></ul>
+      </div>
+    </section>
+
+    <!-- 3. Manifest + export -->
+    <section class="card span-12 no-print">
+      <h2>4. Manifest / Export</h2>
+      <div class="row">
+        <button id="exportManifestBtn" class="secondary">下載 Manifest CSV</button>
+        <button id="exportGradesBtn" class="secondary">下載 Grades CSV</button>
+        <button id="undoBtn" class="ghost" disabled>復原上一筆</button>
+        <button id="printBtn" class="ghost">列印 Label Sheet</button>
+      </div>
+      <div style="overflow:auto;" class="mt">
+        <table>
+          <thead>
+            <tr>
+              <th>Print</th><th>Stack</th><th>Token</th>
+              <th>學號</th><th>姓名</th><th>分數</th><th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="manifestBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 5. PDF Overlay — personalised worksheets -->
+    <section class="card span-12 no-print">
+      <h2>5. PDF Overlay — 個人化學習單</h2>
+      <p class="muted" style="margin-top:0;">
+        上傳老師的學習單 PDF，系統把<b>每位學生各自的 QR + 姓名 + token</b>蓋到 PDF 上，
+        輸出一份合併的個人化列印檔（spec §12.5 PDF Overlay Mode）。
+        全程在瀏覽器完成，PDF 不會上傳到任何伺服器。
+      </p>
+
+      <div class="row">
+        <input type="file" id="ovFile" accept="application/pdf" />
+        <button id="ovSampleBtn" class="ghost">下載範例學習單 PDF</button>
+      </div>
+      <div id="ovInfo" class="ov-info muted">尚未上傳 PDF。可先「下載範例學習單」再上傳測試。</div>
+
+      <div class="grid" style="margin-top:12px;">
+        <div class="span-7">
+          <div class="ov-controls">
+            <div>
+              <label for="ovCorner">QR 位置</label>
+              <select id="ovCorner">
+                <option value="tr" selected>右上角</option>
+                <option value="tl">左上角</option>
+                <option value="br">右下角</option>
+                <option value="bl">左下角</option>
+              </select>
+            </div>
+            <div>
+              <label for="ovSize">QR 邊長 (mm)</label>
+              <input id="ovSize" type="number" value="24" min="15" max="40" />
+            </div>
+            <div>
+              <label for="ovMargin">離紙邊 (mm)</label>
+              <input id="ovMargin" type="number" value="12" min="0" max="40" />
+            </div>
+            <div>
+              <label for="ovScope">產生份數</label>
+              <select id="ovScope">
+                <option value="5" selected>前 5 份（快速）</option>
+                <option value="9">前 9 份（A 堆）</option>
+                <option value="53">全部 53 份</option>
+              </select>
+            </div>
+          </div>
+          <div class="row" style="margin-top:10px;">
+            <label class="chk"><input type="checkbox" id="ovLabel" checked /> 蓋上人眼標籤（姓名 / 學號 / token）</label>
+            <label class="chk"><input type="checkbox" id="ovEvery" /> 每頁都蓋（預設只蓋第一頁）</label>
+          </div>
+          <div class="row" style="margin-top:12px;">
+            <button id="ovPreviewBtn" disabled>預覽第一份</button>
+            <button id="ovGenerateBtn" class="secondary" disabled>產生 PDF</button>
+            <button id="ovManifestBtn" class="ghost" disabled>下載 Overlay Manifest</button>
+          </div>
+          <div id="ovStatus" class="status">先上傳 PDF。Overlay 模式建議先預覽、確認位置沒蓋到內容再大量產生。</div>
+        </div>
+        <div class="span-5">
+          <label>預覽（第一位學生）</label>
+          <iframe id="ovPreview" class="ov-preview" hidden title="overlay preview"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Printable label sheet -->
+    <section class="card printable span-12">
+      <div class="print-note">
+        PaperGrade Demo Label Sheet — 請以 Actual Size / 100% 列印，勿縮放。
+        Demo QR 約 24mm，符合標籤 ≥20mm 規格（spec §5.2）。
+      </div>
+      <h2>6. QR Label Sheet</h2>
+      <div id="labelSheet" class="labels"></div>
+    </section>
+  </main>
+
+  <!-- Vendored locally (no CDN, no network, no third-party redirect risk). -->
+  <script src="vendor/qrcode.js"></script>
+  <script src="vendor/jsQR.js"></script>
+  <script src="vendor/pdf-lib.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script src="overlay.js"></script>
+</body>
+</html>

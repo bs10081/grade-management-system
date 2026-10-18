@@ -65,6 +65,7 @@ def test_console_main_full_flow_is_hermetic(hermetic_console_db, monkeypatch, ca
             "",
             "2",
             "y",
+            "1",
             "Smoke 作業",
             "100",
             "1.0",

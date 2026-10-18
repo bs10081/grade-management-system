@@ -1,0 +1,300 @@
+/* app/ui.css — PaperGrade 共用設計代幣與 UI 元件
+ *
+ * 這層存在的理由：`globals.css` 的型號已崩壞（同頁 44px Georgia 與 9px sans 並存，
+ * 31 處 9–10px），且整份檔案沒有任何 drawer / sheet / accordion / tab / menu 元件，
+ * 所以舊 UI 只能把所有 section 平鋪在同一頁。這裡定義：
+ *   - 字級階梯（最低 11px，禁止 9/10px）
+ *   - 手機/桌面共用的導覽元件（底部列、側欄群組、手風琴、chips、狀態列）
+ *   - 掃描登分專用元件（取景框、分數鍵盤、分數列、進度環）
+ * 既有 `globals.css` 類別不動；新 UI 只用這裡的類別。
+ */
+:root {
+  /* 色：沿用 globals 的調色盤，新增「測試工具專用色」 */
+  --ui-tool: #1f6feb;
+  --ui-tool-soft: #eef4ff;
+  --ui-ink-2: #2b3a34;
+
+  /* 字級階梯：--ui-micro 是唯一允許 <12px 的層，且只准用在大寫 + 字距 */
+  --ui-display: clamp(30px, 3.6vw, 48px);
+  --ui-h1: 24px;
+  --ui-h2: 17px;
+  --ui-body: 14px;
+  --ui-meta: 12px;
+  --ui-micro: 11px;
+
+  /* 圓角與陰影 */
+  --ui-r-s: 10px;
+  --ui-r-m: 14px;
+  --ui-r-l: 22px;
+  --ui-shadow: 0 18px 44px rgba(24, 47, 38, .10);
+
+  /* 觸控 */
+  --ui-touch: 44px;
+  --ui-touch-lg: 52px;
+}
+
+/* ---- 手機 App 殼：鎖死在視口高度，內部捲動 ----
+ * 必須是 `height`（不是 `min-height`）：min-height 會讓殼跟著清單長度一起長高，
+ * 於是**文件**開始捲動，底部列被推到折疊線以下，要捲到最底才看得到導覽。
+ * 鎖高度後 `.ui-app-body.scroll` 才會真的成為捲動容器，頂部列／底部列常驻。
+ * 用 dvh 是因為 iOS Safari 的網址列會變高，100vh 會把底部列擠到視口外。 */
+.ui-app {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--background);
+}
+.ui-app-body { flex: 1; display: grid; gap: 12px; align-content: start; padding: 12px 14px 16px; }
+.ui-app-body.scroll { overflow-y: auto; min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+/* grid/flex 子元素在窄螢幕必須能收縮，否則內容會把版面撐破 */
+.ui-app *, .ui-app { min-width: 0; }
+
+/* ---- 狀態列（取代 demo 的一行灰字 #statLine）---- */
+.ui-statusline {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+  padding: 10px 14px; background: var(--card); color: var(--foreground);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--ui-meta); font-weight: 600;
+}
+.ui-statusline .sep { color: var(--muted-foreground); }
+.ui-statusline .grow { margin-left: auto; display: flex; align-items: center; gap: 8px; font-weight: 800; }
+.ui-dot { width: 8px; height: 8px; border-radius: 50%; background: #4fbe92; box-shadow: 0 0 0 3px rgba(79, 190, 146, .18); }
+.ui-dot.warn { background: #e0a04a; box-shadow: 0 0 0 3px rgba(224, 160, 74, .18); }
+.ui-dot.bad { background: #e07b74; box-shadow: 0 0 0 3px rgba(224, 123, 116, .18); }
+
+.ui-ring {
+  width: 24px; height: 24px; border-radius: 50%; flex: 0 0 auto;
+  background: conic-gradient(var(--brand) var(--ui-progress, 0%), #e5e5e5 0);
+  display: grid; place-items: center;
+}
+.ui-ring i {
+  width: 16px; height: 16px; border-radius: 50%; background: var(--card); color: var(--foreground);
+  display: grid; place-items: center; font-style: normal; font-size: 9px; font-weight: 800;
+}
+
+/* ---- 手機頂部列（全站 staff 路由共用：MobileTopBar）---- */
+/* 左 hamburger、右身分；`/m` 與控制台（≤680px）同一條、同一位置。 */
+.ui-topbar-mobile {
+  display: flex; align-items: center; gap: 10px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+  background: var(--card); border-bottom: 1px solid var(--border);
+}
+.ui-topbar-mobile-menu {
+  min-height: 36px; padding: 6px 10px; border-radius: 9px;
+  border: 1px solid var(--border); background: var(--background); color: var(--foreground);
+  display: inline-flex; align-items: center;
+}
+.ui-topbar-mobile-id { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: var(--ui-micro); font-weight: 700; color: var(--muted-foreground); }
+
+/* ---- 桌面側欄（一級導覽，樹狀：群 → 路由）---- */
+.ui-shell {
+  width: min(1320px, 100%); margin-inline: auto;
+  display: grid; grid-template-columns: 236px minmax(0, 1fr); align-items: start;
+}
+.ui-side {
+  background: var(--sidebar); color: var(--sidebar-foreground); padding: 16px 12px;
+  border-right: 1px solid var(--sidebar-border);
+  display: grid; align-content: start; gap: 3px;
+  /* 頁首是 sticky（min-height 76px），側欄要貼在它下面才不會被蓋住 */
+  position: sticky; top: 76px; max-height: calc(100vh - 76px); overflow-y: auto;
+}
+.ui-side .ui-brand { display: flex; gap: 9px; align-items: center; padding: 6px 8px 14px; color: var(--foreground); }
+.ui-side .ui-brand-mark {
+  width: 32px; height: 32px; border-radius: 9px; background: var(--brand);
+  display: grid; place-items: center; font-size: var(--ui-micro); font-weight: 900; transform: rotate(-4deg);
+}
+.ui-side .ui-brand small { display: block; font-size: var(--ui-micro); color: var(--muted-foreground); }
+.ui-navgroup { display: grid; gap: 2px; }
+.ui-navgroup > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px;
+  padding: 12px 8px 6px; font-size: var(--ui-micro); font-weight: 800;
+  letter-spacing: .14em; text-transform: uppercase; color: var(--muted-foreground);
+}
+.ui-navgroup > summary::-webkit-details-marker { display: none; }
+.ui-navgroup > summary::after { content: "⌄"; margin-left: auto; color: var(--muted-foreground); }
+.ui-navgroup[open] > summary::after { content: "⌃"; }
+/* 連結群（`<details>` 內容在 shadow slot 裡，容器排 flex/grid 只看到 `summary`
+ *  與 slot，所以必須有這個可排的盒子）：桌面直排，手機橫排（見 680px 區塊）。 */
+.ui-navgroup-items { display: grid; gap: 2px; }
+.ui-navgroup a {
+  display: flex; align-items: center; gap: 9px; padding: 9px 9px;
+  border-radius: 9px; font-size: var(--ui-meta); font-weight: 600; color: var(--foreground);
+}
+.ui-navgroup a:hover { background: var(--accent); }
+.ui-navgroup a[aria-current="page"] { background: var(--accent); color: var(--accent-foreground); font-weight: 750; }
+.ui-navgroup a .ui-badge {
+  margin-left: auto; min-width: 20px; text-align: center;
+  font-size: var(--ui-micro); font-weight: 800;
+  background: var(--warning); color: #fff; border-radius: 99px; padding: 2px 6px;
+}
+.ui-main { padding: 22px 26px 34px; display: grid; gap: 16px; align-content: start; min-width: 0; }
+.ui-topbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.ui-topbar h1 { margin: 0; font-family: Georgia, "Noto Serif TC", serif; font-size: var(--ui-h1); font-weight: 500; letter-spacing: -.02em; }
+.ui-topbar .ui-topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* ---- 手風琴（二級選單 / 收纳）---- */
+.ui-acc { background: var(--card); border: 1px solid var(--border); border-radius: var(--ui-r-m); overflow: hidden; display: grid; }
+.ui-acc > details { border-top: 1px solid var(--border); }
+.ui-acc > details:first-child { border-top: 0; }
+.ui-acc summary {
+  list-style: none; cursor: pointer; padding: 13px 15px;
+  display: flex; align-items: center; gap: 10px; font-size: var(--ui-body); font-weight: 750;
+}
+.ui-acc summary::-webkit-details-marker { display: none; }
+.ui-acc summary::after { content: "⌄"; margin-left: auto; color: var(--muted-foreground); }
+.ui-acc details[open] summary::after { content: "⌃"; }
+.ui-acc .ui-acc-body { padding: 4px 15px 15px; display: grid; gap: 10px; }
+.ui-acc .ui-toolgroup > summary { color: var(--ui-tool); }
+
+/* ---- chips（篩選）---- */
+.ui-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.ui-chip {
+  min-height: 34px; padding: 6px 13px; border-radius: 99px;
+  border: 1px solid var(--border); background: var(--card);
+  font: inherit; font-size: var(--ui-micro); font-weight: 750; color: var(--muted-foreground);
+}
+.ui-chip[aria-pressed="true"] { background: var(--foreground); color: #fff; border-color: var(--foreground); }
+
+/* ---- 進度列（依評量/堆分組的清單）---- */
+.ui-progressrow { background: var(--card); border: 1px solid var(--border); border-radius: var(--ui-r-m); padding: 12px 14px; display: grid; gap: 8px; }
+.ui-progressrow .ui-progressrow-head { display: flex; align-items: center; gap: 9px; font-weight: 750; font-size: var(--ui-body); }
+.ui-progressrow .ui-bar { height: 6px; border-radius: 99px; background: var(--muted); overflow: hidden; }
+.ui-progressrow .ui-bar i { display: block; height: 100%; background: var(--brand); }
+.ui-progressrow.gap .ui-bar i { background: var(--warning); }
+.ui-progressrow .ui-progressrow-note { font-size: var(--ui-meta); color: var(--muted-foreground); }
+
+/* ---- 掃描取景框 ---- */
+.ui-reticle {
+  position: relative; background: #0d1411; border-radius: var(--ui-r-m);
+  display: grid; place-items: center; overflow: hidden; min-height: 220px;
+}
+.ui-reticle video { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; }
+.ui-reticle .ui-reticle-frame {
+  position: absolute; inset: 14% 16%; border: 2px solid rgba(255, 255, 255, .85);
+  border-radius: 12px; box-shadow: 0 0 0 999px rgba(0, 0, 0, .28); pointer-events: none;
+}
+.ui-reticle .ui-reticle-hint {
+  position: absolute; bottom: 12px; left: 12px; right: 12px; text-align: center;
+  color: #9fb0a8; font-size: var(--ui-micro);
+}
+.ui-reticle.tall { min-height: 46vh; }
+
+/* ---- 定位卡 ---- */
+.ui-locate { background: var(--card); border: 1px solid var(--border); border-radius: var(--ui-r-m); padding: 12px 14px; display: grid; gap: 8px; }
+.ui-locate .ui-locate-name { font-size: var(--ui-h2); font-weight: 800; display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
+.ui-locate .ui-locate-name span { color: var(--muted-foreground); font-size: var(--ui-meta); font-weight: 600; }
+
+/* ---- 掃描確認條：成功回饋不阻斷掃描，~2.5s 自動淡出（見 mobile-scan）---- */
+.ui-confirm {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--accent); color: var(--accent-foreground);
+  border: 1px solid #cfe6d7; border-radius: var(--ui-r-m);
+  padding: 11px 14px; font-size: var(--ui-meta); font-weight: 750;
+}
+.ui-confirm button {
+  margin-left: auto; min-height: 32px; padding: 5px 14px; border-radius: 99px;
+  border: 1px solid var(--border); background: var(--card); color: var(--foreground);
+  font: inherit; font-size: var(--ui-micro); font-weight: 800;
+}
+
+/* ---- 分數列 + 快速分數鍵盤 ---- */
+.ui-scoreline {
+  display: flex; align-items: baseline; gap: 9px;
+  background: var(--card); border: 1.5px solid var(--primary);
+  border-radius: var(--ui-r-s); padding: 10px 14px;
+}
+.ui-scoreline b { font-family: Georgia, "Noto Serif TC", serif; font-size: 30px; }
+.ui-scoreline input {
+  flex: 1; min-width: 0; border: 0; box-shadow: none; background: transparent;
+  font-family: Georgia, "Noto Serif TC", serif; font-size: 26px; font-weight: 700; padding: 0;
+}
+.ui-scoreline input:focus { outline: none; box-shadow: none; }
+
+.ui-pad { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
+.ui-pad.cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.ui-pad button {
+  min-height: var(--ui-touch); border-radius: var(--ui-r-s);
+  border: 1px solid #cfd8d2; background: var(--card);
+  font: inherit; font-size: 17px; font-weight: 800; color: var(--foreground);
+}
+.ui-pad button[aria-pressed="true"] { border-color: var(--primary); background: var(--accent); color: var(--primary); }
+.ui-pad button.zero { color: var(--destructive); border-color: #e8c1bd; }
+.ui-pad button.miss { font-size: var(--ui-meta); }
+.ui-pad button.wide { grid-column: span 2; }
+
+/* ---- 工具群組（測試用，非正式流程）---- */
+.ui-toolbox { border-color: #c9d8f5; }
+.ui-toolbox .ui-acc-body, .ui-toolbox summary { color: var(--ui-tool); }
+.ui-button-tool { background: var(--ui-tool); color: #fff; }
+
+/* ---- 入口屏選項 ---- */
+.ui-pick { display: grid; gap: 10px; }
+.ui-pick option, .ui-pick .ui-pick-opt {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--card); border: 1.5px solid var(--border);
+  border-radius: var(--ui-r-m); padding: 14px;
+}
+.ui-pick .ui-pick-opt[aria-pressed="true"] { border-color: var(--primary); background: var(--accent); }
+.ui-pick .ui-pick-opt b { display: block; font-size: var(--ui-body); }
+.ui-pick .ui-pick-opt small { color: var(--muted-foreground); font-size: var(--ui-meta); }
+.ui-pick .ui-pick-opt .ui-pick-count { margin-left: auto; font-family: Georgia, "Noto Serif TC", serif; font-size: 20px; }
+.ui-pick-section { display: grid; gap: 8px; }
+.ui-pick-section > .eyebrow { margin: 0 0 2px; }
+
+/* ---- 表格型號修正（globals 的 th 是 9px）---- */
+.ui-table th { font-size: var(--ui-micro); letter-spacing: .08em; }
+.ui-table td, .ui-table th { padding: 12px 10px; font-size: var(--ui-meta); }
+.ui-table td b { font-size: var(--ui-body); }
+
+/* ---- 響應式：手機收側欄改 drawer、桌面收手機頂部列 ---- */
+/* 手機專用的共用頂部列（MobileTopBar）；桌面不渲染視覺。 */
+.ui-mobile-only { display: none; }
+@media (max-width: 680px) {
+  .ui-shell { grid-template-columns: 1fr; }
+  /* 網站頁首在手機控制台收掉：導覽統一由 MobileTopBar 的 hamburger 開 drawer，
+   * 否則頁首＋第二條列會把 hamburger 推到第二列，與 `/m` 不一致。 */
+  .site-header--console { display: none; }
+  /* 側欄在手機上一律收掉：導覽統一由 `MobileTopBar` 的 hamburger 開
+   * 左側 drawer（`nav-drawer`），與手機 App 殼同一套模型。 */
+  .ui-side { display: none; }
+  .ui-mobile-only { display: block; }
+  .ui-mobile-only .ui-topbar-mobile {
+    position: sticky; top: 0; z-index: 40;
+    margin: -16px -14px 0;
+  }
+  .ui-main { padding: 16px 14px 26px; }
+  .ui-pad.cols-6 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (min-width: 681px) {
+  .ui-app { max-width: 520px; margin-inline: auto; border-inline: 1px solid var(--border); }
+}
+
+/* 手機 App 殼必須自己管高度，而且**外層 `main` 也要一起鎖**：
+ * - globals 的 `main { min-height: calc(100vh - 150px) }` 會把 100dvh 的殼撐出多餘滾動。
+ * - `main` 是 flex 容器、高度 auto ⇒ 它會跟著清單長度長高，再把 `.ui-app`
+ *   （`flex: 1`）一起拉長，`height: 100dvh` 就被蓋掉，底部列落到折疊線以下。
+ * 所以 `main` 必須 `height: 100dvh` + `overflow: hidden`，捲動才留在殼內。 */
+main:has(> .ui-app) { min-height: 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+main:has(> .ui-app) > .ui-app { flex: 1; min-height: 0; }
+
+/* 首頁角色卡從 3 張變 4 張（多了一個手機端）：寬螢幕收整排，避免孤兒卡。 */
+@media (min-width: 1080px) {
+  .role-grid { grid-template-columns: repeat(4, 1fr); }
+  .role-card h3 { margin-top: 28px; font-size: 21px; }
+}
+
+/* 登入頁：表單就是 hero 的第二欄，沿用同一套品牌排版，不再另開一套 shell。 */
+.hero.compact { min-height: 520px; }
+.login-form { display: grid; gap: 11px; padding: 30px; align-content: center; }
+.login-form label { color: var(--muted-foreground); font-size: 11px; font-weight: 750; }
+.login-form .notice { margin: 2px 0 0; }
+.login-form .privacy-copy { margin-top: 6px; line-height: 1.7; }
+
+/* 學生端：左欄改成「身分卡 + 掃碼卡」的直式堆疊，右欄維持紙本清單。 */
+.student-side { display: grid; gap: 18px; align-content: start; }
+.student-scan { padding: 22px; display: grid; gap: 11px; }
+.student-scan h3 { margin: 0; font: 20px Georgia, serif; }
+.student-manual { display: grid; gap: 8px; }
+.student-manual label { color: var(--muted-foreground); font-size: 11px; font-weight: 750; }
+.student-manual input { width: 100%; font-family: ui-monospace, monospace; letter-spacing: .07em; }
