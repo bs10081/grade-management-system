@@ -54,7 +54,8 @@ def hermetic_console_db(tmp_path):
 
 def test_console_main_full_flow_is_hermetic(hermetic_console_db, monkeypatch, capsys, tmp_path):
     export_path = tmp_path / "smoke_export.xlsx"
-    live_before = _fingerprint(LIVE_DB_PATH)
+    # CI / 乾淨 checkout 沒有 git-ignore 的真實 PII DB：缺席時只要求它不被建立。
+    live_before = _fingerprint(LIVE_DB_PATH) if LIVE_DB_PATH.exists() else None
 
     test_inputs = iter(
         [
@@ -118,9 +119,11 @@ def test_console_main_full_flow_is_hermetic(hermetic_console_db, monkeypatch, ca
         console.main()
 
     output = capsys.readouterr().out
-    live_after = _fingerprint(LIVE_DB_PATH)
 
-    assert live_before == live_after
+    if live_before is None:
+        assert not LIVE_DB_PATH.exists(), "console main() 不得建立 data/grades.db"
+    else:
+        assert _fingerprint(LIVE_DB_PATH) == live_before
     assert export_path.exists()
     assert "成績管理系統 - Console 模式" in output
     assert "課堂互動加分模式" in output
