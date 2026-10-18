@@ -170,6 +170,7 @@ class DatabaseConnection:
             ("009_add_email_version", self._apply_migration_009_add_email_version),
             ("010_add_assignment_lesson_date", self._apply_migration_010_add_assignment_lesson_date),
             ("011_add_attendance_leave_type", self._apply_migration_011_add_attendance_leave_type),
+            ("012_add_student_notes", self._apply_migration_012_add_student_notes),
         )
 
     def _apply_migration_001_add_semester_config(self) -> None:
@@ -486,6 +487,17 @@ class DatabaseConnection:
                 ON attendance_records(class_id, week_number)
             """
         )
+
+    def _apply_migration_012_add_student_notes(self) -> None:
+        """students 加 notes 備註欄位（紙本學習單掃描後才顯示，不印在 PDF）。
+
+        此欄位原先由 scripts/import_la_roster.py 直接 ALTER 加上去，未納入
+        schema.sql 與 migration，導致全新初始化的 DB 缺少它、
+        scripts/generate_la_worksheet.py 的 coalesce(s.notes,'') 會失敗。
+        補一個冪等 handler，讓既有 DB 與新 DB 都具備此欄位。
+        """
+        if not self._column_exists("students", "notes"):
+            self.execute("ALTER TABLE students ADD COLUMN notes TEXT")
 
     def _is_migration_applied(self, version: str) -> bool:
         """檢查 migration 是否已被記錄。"""

@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS students (
     name TEXT NOT NULL,
     department TEXT NOT NULL, -- 系所年級（如「資管系2」）
     email TEXT,
+    notes TEXT, -- 備註（紙本學習單掃描後才顯示，不印在 PDF）
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

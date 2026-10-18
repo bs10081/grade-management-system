@@ -121,6 +121,7 @@ def test_initialize_schema_migrates_legacy_database(tmp_path):
         "009_add_email_version",
         "010_add_assignment_lesson_date",
         "011_add_attendance_leave_type",
+        "012_add_student_notes",
     }
     # 006：作業 category 欄位（既有資料回填 'assignment'）
     assignment_columns = {
@@ -129,6 +130,11 @@ def test_initialize_schema_migrates_legacy_database(tmp_path):
     assert "category" in assignment_columns
     # 010：assignments 加 lesson_date 欄位
     assert "lesson_date" in assignment_columns
+    # 012：students 加 notes 備註欄位（消除 schema drift）
+    student_columns = {
+        row["name"] for row in db.fetchall("PRAGMA table_info(students)")
+    }
+    assert "notes" in student_columns
     # 011：attendance_records.record_type CHECK 接受 'leave'
     attendance_sql = db.fetchone(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='attendance_records'"
