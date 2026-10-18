@@ -327,7 +327,11 @@ class ConsoleGradeSystem:
                     student.id
                 )
 
-                week_info = f"第 {interaction.week_number} 週，" if interaction.week_number else ""
+                if interaction.week_number:
+                    week_info = f"第 {interaction.week_number} 週，"
+                else:
+                    week_info = ""
+                    print("⚠ 此日期不在學期週次範圍，不會顯示於週次記錄")
                 print(f"✓ {student.name} 加 {score:+.1f} 分 ({week_info}總計: {total:.1f})\n")
                 self.audit_service.log(
                     self.current_user_id, "INSERT", "daily_interactions", interaction.id,
@@ -553,6 +557,11 @@ class ConsoleGradeSystem:
                 lesson_date=lesson_date
             )
             print(f"✓ {type_label}「{assignment.name}」建立成功")
+            self.audit_service.log(
+                self.current_user_id, "INSERT", "assignments", assignment.id,
+                note=f"建立{type_label}「{assignment.name}」"
+                     f"(滿分 {assignment.max_score:g}, 權重 {assignment.weight:g})",
+            )
         except Exception as e:
             print(f"✗ 建立失敗: {e}")
 
@@ -720,6 +729,10 @@ class ConsoleGradeSystem:
                 description=description
             )
             print(f"✓ {exam.name} 建立成功")
+            self.audit_service.log(
+                self.current_user_id, "INSERT", "exams", exam.id,
+                note=f"建立考試「{exam.name}」({exam.exam_type}, 滿分 {exam.max_score:g})",
+            )
         except Exception as e:
             print(f"✗ 建立失敗: {e}")
 
@@ -863,10 +876,16 @@ class ConsoleGradeSystem:
         # 儲存權重
         try:
             for cat, weight in new_weights.items():
-                self.grade_service.set_grade_weight(
+                gw = self.grade_service.set_grade_weight(
                     class_id=self.current_class_id,
                     category=cat,
                     weight=weight
+                )
+                self.audit_service.log(
+                    self.current_user_id, "UPDATE", "grade_weights", gw.id,
+                    note=f"調整「{cat}」權重 {weights.get(cat, 0.0):g} → {weight:g}",
+                    old_value={"category": cat, "weight": weights.get(cat)},
+                    new_value={"category": cat, "weight": weight},
                 )
             print("\n✓ 權重設定完成")
         except Exception as e:

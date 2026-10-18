@@ -150,6 +150,12 @@ class GradeService:
         if interaction_date is None:
             interaction_date = date.today()
 
+        if interaction_date > date.today():
+            raise ValueError(
+                f"Cannot record interaction for future dates. "
+                f"Date: {interaction_date}, Today: {date.today()}"
+            )
+
         self._ensure_semester_unlocked(class_id)
         self._ensure_class_exists(class_id)
         self._ensure_student_enrolled(class_id, student_id)
@@ -387,7 +393,11 @@ class GradeService:
 
         Returns:
             作業物件
+
+        Raises:
+            SemesterLockedError: 班級學期已結算鎖定
         """
+        self._ensure_semester_unlocked(class_id)
         self._ensure_class_exists(class_id)
         max_score = self._validate_max_score(max_score)
         weight = float(weight)
@@ -499,11 +509,11 @@ class GradeService:
         """
         sql = """
             SELECT
-                SUM(COALESCE(asc.score / a.max_score * 100.0, 0) * a.weight)
+                SUM(COALESCE(asg.score / a.max_score * 100.0, 0) * a.weight)
                     / NULLIF(SUM(a.weight), 0) as average
             FROM assignments a
-            LEFT JOIN assignment_scores asc
-                ON a.id = asc.assignment_id AND asc.student_id = ?
+            LEFT JOIN assignment_scores asg
+                ON a.id = asg.assignment_id AND asg.student_id = ?
             WHERE a.class_id = ? AND a.category = ?
               AND NOT EXISTS (
                   SELECT 1 FROM attendance_records ar
@@ -577,10 +587,10 @@ class GradeService:
             作業名稱 -> 分數的字典（未作答的作業不包含在字典中）
         """
         sql = """
-            SELECT a.name, asc.score
+            SELECT a.name, asg.score
             FROM assignments a
-            LEFT JOIN assignment_scores asc
-                ON a.id = asc.assignment_id AND asc.student_id = ?
+            LEFT JOIN assignment_scores asg
+                ON a.id = asg.assignment_id AND asg.student_id = ?
             WHERE a.class_id = ?
             ORDER BY a.created_at
         """
@@ -614,7 +624,11 @@ class GradeService:
 
         Returns:
             考試物件
+
+        Raises:
+            SemesterLockedError: 班級學期已結算鎖定
         """
+        self._ensure_semester_unlocked(class_id)
         self._ensure_class_exists(class_id)
         exam_type = self._validate_exam_type(exam_type)
         resolved_max_score = (
@@ -819,7 +833,13 @@ class GradeService:
 
         Returns:
             權重設定物件
+
+        Raises:
+            SemesterLockedError: 班級學期已結算鎖定
         """
+        self._ensure_semester_unlocked(class_id)
+        self._ensure_class_exists(class_id)
+
         sql = """
             INSERT INTO grade_weights (class_id, category, weight)
             VALUES (?, ?, ?)
@@ -1230,9 +1250,23 @@ class GradeService:
 
         Returns:
             是否成功刪除
+
+        Raises:
+            SemesterLockedError: 記錄所屬班級的學期已結算鎖定
         """
-        sql = "DELETE FROM attendance_records WHERE id = ?"
-        cursor = self.db.execute(sql, (record_id,))
+        row = self.db.fetchone(
+            "SELECT class_id FROM attendance_records WHERE id = ?",
+            (record_id,)
+        )
+        if not row:
+            return False
+
+        self._ensure_semester_unlocked(row["class_id"])
+
+        cursor = self.db.execute(
+            "DELETE FROM attendance_records WHERE id = ?",
+            (record_id,)
+        )
         return cursor.rowcount > 0
 
     def _row_to_attendance_record(self, row) -> AttendanceRecord:
