@@ -92,7 +92,11 @@ def load_roster() -> list[tuple[str, str, str]]:
     db.close()
     if not rows:
         raise SystemExit("線性代數班級沒有學生")
-    return [(r["student_id"], r["name"], r["notes"]) for r in rows]
+    # Print contiguous A–F stacks; the hash assignment itself stays fixed.
+    return sorted(
+        [(r["student_id"], r["name"], r["notes"]) for r in rows],
+        key=lambda row: (stack_index_for(row[0]), row[0]),
+    )
 
 
 def assign_stacks(roster) -> list[tuple[str, str, int, int]]:
