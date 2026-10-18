@@ -6,6 +6,7 @@ import { recordGrade } from "@/lib/domain/grade-service";
 import { reviewGradeChangeRequest, updateCourseGovernance } from "@/lib/domain/grade-governance-service";
 import { publicationPreview, recordAttendance, setAssessmentPublication } from "@/lib/domain/academic-policy-service";
 import { createCourseGradeExport } from "@/lib/domain/export-service";
+import { createBonus, revokeBonus } from "@/lib/domain/bonus-service";
 import { applyTemplate, createTemplate } from "@/lib/domain/template-service";
 import { reissuePaper } from "@/lib/domain/paper-lifecycle-service";
 import { createDiscrepancyReport, resolveDiscrepancyReport } from "@/lib/domain/discrepancy-service";
@@ -290,5 +291,93 @@ describe("PostgreSQL snapshot repository", () => {
     expect(state.categoryWeights).toHaveLength(2);
     expect(state.exportSnapshots[0]).toMatchObject({ format: "csv", rowCount: 4 });
     expect(state.auditEvents[0]).toMatchObject({ action: "course.grades_exported", targetType: "export" });
+  });
+
+  it("persists the bonus ledger: grants, idempotent replay, and revocation that keeps history", async () => {
+    const grant = {
+      courseId: DEMO_COURSE_ID,
+      studentUserId: "user-david",
+      date: "2026-10-12",
+      target: "assessment",
+      assessmentId: "assessment-hw1",
+      points: 1.5,
+      reason: "主動上台黑板解題",
+      idempotencyKey: "pg-bonus-grant",
+    } as const;
+
+    await database.transaction(async (transaction) => {
+      await withSqlSnapshotRepository(sqlClient(transaction), "write", keys, (repo) => {
+        const ta = repo.findUser("user-ta")!;
+        const first = createBonus(repo, ta, grant);
+        expect(first.idempotentReplay).toBe(false);
+        const replay = createBonus(repo, ta, grant);
+        expect(replay.idempotentReplay).toBe(true);
+        expect(replay.bonus.id).toBe(first.bonus.id);
+        createBonus(repo, ta, {
+          courseId: DEMO_COURSE_ID, studentUserId: "user-david", date: "2026-10-12",
+          target: "semester", points: 2, reason: "期末專案額外貢獻", idempotencyKey: "pg-bonus-semester",
+        });
+        createBonus(repo, ta, {
+          courseId: DEMO_COURSE_ID, studentUserId: "user-david", date: "2026-10-12",
+          target: "interaction", points: 0.5, reason: "課堂提問", idempotencyKey: "pg-bonus-interaction",
+        });
+      });
+    });
+
+    let state = await loadDatabaseState(sqlClient(database), keys);
+    expect(state.bonusRecords).toHaveLength(3);
+    const assessmentBonus = state.bonusRecords.find((bonus) => bonus.target === "assessment")!;
+    expect(assessmentBonus).toMatchObject({
+      pointsPaper: 1.5, pointsSystem: 1.5, paperMaxScore: 10, systemMaxScore: 10,
+      status: "active", version: 1, recordedBy: "user-ta",
+    });
+    expect(state.auditEvents.filter((event) => event.action === "bonus.created")).toHaveLength(3);
+
+    await database.transaction(async (transaction) => {
+      await withSqlSnapshotRepository(sqlClient(transaction), "write", keys, (repo) => {
+        const teacher = repo.findUser("user-teacher")!;
+        const result = revokeBonus(repo, teacher, assessmentBonus.id, {
+          expectedVersion: 1, reason: "與互動加分重複登記", idempotencyKey: "pg-bonus-revoke",
+        });
+        expect(result.bonus.status).toBe("revoked");
+      });
+    });
+
+    state = await loadDatabaseState(sqlClient(database), keys);
+    const revoked = state.bonusRecords.find((bonus) => bonus.id === assessmentBonus.id)!;
+    expect(revoked).toMatchObject({
+      status: "revoked", revokedBy: "user-teacher", revokeReason: "與互動加分重複登記", version: 2,
+    });
+    // 撤銷是推進狀態不是刪除：三筆歷史全在，其餘兩筆不受影響。
+    expect(state.bonusRecords).toHaveLength(3);
+    expect(state.bonusRecords.filter((bonus) => bonus.status === "active")).toHaveLength(2);
+    expect(state.auditEvents.some((event) => event.action === "bonus.revoked" && event.targetId === assessmentBonus.id))
+      .toBe(true);
+  });
+
+  it("rejects bonus rows that break the target and revocation pairing constraints", async () => {
+    // target=assessment 卻沒有評量與尺度快照（bonus_records_target_assessment_check）。
+    await expect(
+      database.query(
+        `INSERT INTO bonus_records
+           (id, course_id, student_user_id, bonus_date, target, points_paper, points_system,
+            reason, status, recorded_by, created_at, version)
+         VALUES ('bonus-unpaired', $1, 'user-david', '2026-10-12', 'assessment', 1, 10,
+                 '尺度快照缺失', 'active', 'user-ta', '2026-10-12T00:00:00Z', 1)`,
+        [DEMO_COURSE_ID],
+      ),
+    ).rejects.toThrow(/bonus_records_target_assessment_check/);
+
+    // status=revoked 卻沒有撤銷三欄（bonus_records_revocation_metadata_check）。
+    await expect(
+      database.query(
+        `INSERT INTO bonus_records
+           (id, course_id, student_user_id, bonus_date, target, points_paper, points_system,
+            reason, status, recorded_by, created_at, version)
+         VALUES ('bonus-half-revoked', $1, 'user-david', '2026-10-12', 'semester', 1, 1,
+                 '撤銷欄位不完整', 'revoked', 'user-ta', '2026-10-12T00:00:00Z', 1)`,
+        [DEMO_COURSE_ID],
+      ),
+    ).rejects.toThrow(/bonus_records_revocation_metadata_check/);
   });
 });
