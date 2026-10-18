@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -28,7 +29,12 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-describe("legacy SQLite migration", () => {
+// 這條 spec 以真實的 git-ignore PII 庫 data/grades.db 為資料源（studentCount 53
+// 就是該庫現況的核對值）。CI 的乾淨 checkout 沒有這個檔——跳過而非失敗：
+// 它驗證的是「真實舊庫能完整搬進 Postgres」，用假造 fixture 就失去意義。
+const liveLegacyDatabase = path.resolve(process.cwd(), "../data/grades.db");
+
+describe.skipIf(!existsSync(liveLegacyDatabase))("legacy SQLite migration", () => {
   it("exports the real database read-only, imports every mapped row, and preserves all 53 totals", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "papergrade-migration-"));
     temporaryDirectories.push(directory);
