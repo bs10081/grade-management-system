@@ -203,6 +203,8 @@ class StudentGradeSummary:
         """
         計算學期總成績（系統中唯一的總成績公式）
 
+        各成分以百分制計入；課堂互動為累加點數，計入前封顶 100。
+
         Args:
             weights: 權重字典 {'interaction': 10, 'assignment': 30, ...}
 
@@ -223,6 +225,10 @@ class StudentGradeSummary:
         for category, score in components.items():
             if score is None:
                 continue
+            # 課堂互動是累加點數、以 0-100 量綱計入；封顶 100，
+            # 避免整學期超額加分把該成分推過 100 而讓總分超過 100。
+            if category == "interaction":
+                score = min(score, 100.0)
             weight = weights.get(category, 0.0)
             total += score * weight
             total_weight += weight

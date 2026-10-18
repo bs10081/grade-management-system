@@ -380,7 +380,7 @@ def test_create_grade_excel_multi_sheets(excel_service, db, tmp_path):
     assert sheet_overview.cell(2, 8).value == 90.0  # 期末考原始值
     total_formula = sheet_overview.cell(2, 10).value
     assert total_formula.startswith("=IF(")
-    assert "IFERROR(D2*'設定'!$B$2,0)" in total_formula
+    assert "IFERROR(MIN(D2,100)*'設定'!$B$2,0)" in total_formula
     assert "SUM('設定'!$B$2:$B$7)" in total_formula
 
     # === 平時成績工作表（總分改 SUM 公式）===

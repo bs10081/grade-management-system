@@ -683,11 +683,11 @@ class ExcelService:
     def _semester_total_formula(r: int, exam_max_row: int) -> str:
         """總覽學期成績公式：六類別百分制加權，分母只計班上有的類別（缺考/缺交算 0）。
 
-        D=平時總分（原始點數直接 0-100），E=學習單%，F=作業%，
+        D=平時總分（原始點數，封顶 100 後計入），E=學習單%，F=作業%，
         G/H/I=期中/期末/Workshop 原始分（除以考試滿分列換算百分比）。
         """
         numerator = (
-            f"IFERROR(D{r}*'設定'!$B$2,0)"
+            f"IFERROR(MIN(D{r},100)*'設定'!$B$2,0)"
             f"+IFERROR(E{r}*'設定'!$B$3,0)"
             f"+IFERROR(F{r}*'設定'!$B$4,0)"
             f"+IFERROR(G{r}/'考試'!$D${exam_max_row}*100*'設定'!$B$5,0)"
